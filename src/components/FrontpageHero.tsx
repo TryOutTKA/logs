@@ -166,6 +166,124 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   },
 ];
 
+export interface HeroCopy {
+  id: string;
+  eyebrowId?: string;
+  eyebrowEn?: string;
+  headlineLinesId: string[];
+  headlineLinesEn: string[];
+  subheadlineId: string;
+  subheadlineEn: string;
+  primaryCtaId: string;
+  primaryCtaEn: string;
+  secondaryDemoCtaId: string;
+  secondaryDemoCtaEn: string;
+  secondaryJumpCtaId: string;
+  secondaryJumpCtaEn: string;
+  preferJumpSecondary?: boolean;
+  microCopyId?: string;
+  microCopyEn?: string;
+}
+
+export const LOGS_HERO_COPIES: HeroCopy[] = [
+  {
+    id: 'default',
+    eyebrowId: 'Catatan Harian Pribadi · Login Akun Google',
+    eyebrowEn: 'Personal Daily Journal · Sign in with Google',
+    headlineLinesId: ['Catatan Harian Rapi yang Selalu Siap Dibuka Kapan Saja.'],
+    headlineLinesEn: ['A Quiet 31-Day Calendar Diary Built for Everyday Life.'],
+    subheadlineId:
+      'Catat makan, minum, belanja, uang masuk, siklus menstrual, pekerjaan, dan diary dengan jam serta menit akurat. Gratis digunakan, ruang kerja rapi, dan kendali penuh atas privasi kalender maupun timeline Anda.',
+    subheadlineEn:
+      'Log meals, drinks, spending, income, menstrual cycles, work notes, and personal reflections with exact hour and minute timestamps. Free to use, clean workspace, with full control over public or private visibility.',
+    primaryCtaId: 'Mulai dengan Google',
+    primaryCtaEn: 'Start with Google',
+    secondaryDemoCtaId: 'Masuk Akun Demo',
+    secondaryDemoCtaEn: 'Try Demo Account',
+    secondaryJumpCtaId: 'Lihat Demo Kalender',
+    secondaryJumpCtaEn: 'Try Calendar Demo',
+    microCopyId:
+      'Tanpa pasang kode atau widget · 7 kategori aktivitas · Kalender publik atau privat',
+    microCopyEn:
+      'No widget or code to install · 7 activity categories · Public or private control',
+  },
+  {
+    id: 'v1-balanced',
+    eyebrowId: 'Catatan Harian Pribadi · Login dengan Google',
+    eyebrowEn: 'Personal Daily Journal · Sign in with Google',
+    headlineLinesId: ['Catat hidupmu setiap hari.', 'Rapi, privat, dan selalu siap dibuka.'],
+    headlineLinesEn: ['Log your life every day.', 'Neat, private, and always ready to open.'],
+    subheadlineId:
+      'Satu tempat untuk mencatat makan, minum, belanja, uang masuk, pekerjaan, diary, hingga siklus menstrual — lengkap dengan jam dan menit. Gratis, tanpa coding, dan kamu yang penuh kendali atas privasinya.',
+    subheadlineEn:
+      'One place to log meals, drinks, spending, income, work, diary, and menstrual cycles — complete with hour and minute timestamps. Free, no coding, and full privacy control in your hands.',
+    primaryCtaId: 'Mulai dengan Google',
+    primaryCtaEn: 'Start with Google',
+    secondaryDemoCtaId: 'Coba Akun Demo',
+    secondaryDemoCtaEn: 'Try Demo Account',
+    secondaryJumpCtaId: 'Lihat Demo Kalender',
+    secondaryJumpCtaEn: 'Try Calendar Demo',
+    microCopyId:
+      'Tanpa pasang widget · 7 kategori siap pakai · Kalender & timeline bisa privat atau publik',
+    microCopyEn:
+      'No widget setup · 7 ready-to-use categories · Private or public calendar & timeline',
+  },
+  {
+    id: 'v2-benefit',
+    eyebrowId: 'Kalender Diary 31 Hari · Timeline Jam:Menit',
+    eyebrowEn: '31-Day Calendar Diary · Hour:Minute Timeline',
+    headlineLinesId: ['Semua catatan harianmu.', 'Tersusun rapi menurut tanggal dan waktu.'],
+    headlineLinesEn: ['All your daily logs.', 'Organized neatly by date and time.'],
+    subheadlineId:
+      'Dari sarapan pagi, pengeluaran minimarket, sampai catatan pribadi — semua masuk dengan jam akurat. Ruang kerja bersih, tanpa pop-up, dan privasi sepenuhnya di tanganmu.',
+    subheadlineEn:
+      'From morning breakfast and quick errands to personal reflections — every entry comes with exact timestamps. A clean workspace, zero pop-ups, and privacy entirely in your hands.',
+    primaryCtaId: 'Mulai dengan Google →',
+    primaryCtaEn: 'Start with Google →',
+    secondaryDemoCtaId: 'Coba Akun Demo',
+    secondaryDemoCtaEn: 'Try Demo Account',
+    secondaryJumpCtaId: 'Lihat Demo Kalender',
+    secondaryJumpCtaEn: 'Try Calendar Demo',
+    microCopyId:
+      'Gratis selamanya · Anti-spam · Nominal & menstrual otomatis disembunyikan di halaman publik',
+    microCopyEn:
+      'Free forever · Anti-spam · Amounts & menstrual logs auto-hidden on public pages',
+  },
+  {
+    id: 'v3-warm',
+    eyebrowId: 'Catatan harian yang tenang',
+    eyebrowEn: 'A calmer way to keep daily notes',
+    headlineLinesId: ['Hidupmu terlalu berharga', 'untuk dicatat asal-asalan.'],
+    headlineLinesEn: ['Your days are too meaningful', 'to be jotted down carelessly.'],
+    subheadlineId:
+      'Catat apa saja yang terjadi hari ini — makan, belanja, kerja, perasaan, atau siklus tubuh — dengan waktu yang tepat. Satu ruang yang rapi, privat, dan siap kamu buka kapan saja.',
+    subheadlineEn:
+      'Capture everything today holds — meals, spending, work, feelings, or body cycles — at the exact moment it happens. One neat, private space ready whenever you open it.',
+    primaryCtaId: 'Mulai Catatan Sekarang (Google)',
+    primaryCtaEn: 'Start Journaling Now (Google)',
+    secondaryDemoCtaId: 'Lihat Demo Interaktif',
+    secondaryDemoCtaEn: 'View Interactive Demo',
+    secondaryJumpCtaId: 'Lihat Demo Interaktif',
+    secondaryJumpCtaEn: 'View Interactive Demo',
+    preferJumpSecondary: true,
+  },
+  {
+    id: 'v4-punchy',
+    headlineLinesId: ['Catatan harian rapi.', 'Privasi di tanganmu.'],
+    headlineLinesEn: ['Neat daily logs.', 'Privacy in your hands.'],
+    subheadlineId:
+      'Makan, belanja, uang, kerja, diary, dan menstrual — semua dengan jam:menit. Gratis, tanpa coding, dan kamu yang tentukan apa yang boleh dilihat orang lain.',
+    subheadlineEn:
+      'Meals, spending, money, work, diary, and menstrual cycles — all stamped to the minute. Free, no coding, and you decide what others can see.',
+    primaryCtaId: 'Masuk dengan Google',
+    primaryCtaEn: 'Sign in with Google',
+    secondaryDemoCtaId: 'Coba Demo',
+    secondaryDemoCtaEn: 'Try Demo',
+    secondaryJumpCtaId: 'Coba Demo',
+    secondaryJumpCtaEn: 'Try Demo',
+  },
+];
+
 interface FrontpageHeroProps {
   lang: UiLang;
   theme: HeroTheme;
@@ -192,6 +310,23 @@ export function FrontpageHero({
   onJumpToDemo,
 }: FrontpageHeroProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [copyIdx, setCopyIdx] = useState(() =>
+    Math.floor(Math.random() * LOGS_HERO_COPIES.length)
+  );
+  const copy = LOGS_HERO_COPIES[copyIdx] ?? LOGS_HERO_COPIES[0];
+  const eyebrow = lang === 'en' ? copy.eyebrowEn : copy.eyebrowId;
+  const headlineLines = lang === 'en' ? copy.headlineLinesEn : copy.headlineLinesId;
+  const subheadline = lang === 'en' ? copy.subheadlineEn : copy.subheadlineId;
+  const primaryCta = lang === 'en' ? copy.primaryCtaEn : copy.primaryCtaId;
+  const secondaryDemoCta = lang === 'en' ? copy.secondaryDemoCtaEn : copy.secondaryDemoCtaId;
+  const secondaryJumpCta = lang === 'en' ? copy.secondaryJumpCtaEn : copy.secondaryJumpCtaId;
+  const microCopy = lang === 'en' ? copy.microCopyEn : copy.microCopyId;
+  const useDemoButton = Boolean(demoLoginEnabled && onDemoLogin && !copy.preferJumpSecondary);
+
+  const handleCycleThemeAndCopy = () => {
+    setCopyIdx((prev) => (prev + 1) % LOGS_HERO_COPIES.length);
+    onNextTheme();
+  };
 
   useEffect(() => {
     setImgFailed(false);
@@ -209,25 +344,25 @@ export function FrontpageHero({
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.88fr)] gap-10 lg:gap-14 items-center my-auto">
           {/* Left Copy Column */}
           <div className="max-w-[600px]">
-            <p
-              className="text-xs sm:text-[13px] font-semibold tracking-wide mb-4"
-              style={{ color: theme.accentText }}
-            >
-              {lang === 'en'
-                ? 'Personal Daily Journal · Sign in with Google'
-                : 'Catatan Harian Pribadi · Login Akun Google'}
-            </p>
+            {eyebrow && (
+              <p
+                className="text-xs sm:text-[13px] font-semibold tracking-wide mb-4"
+                style={{ color: theme.accentText }}
+              >
+                {eyebrow}
+              </p>
+            )}
 
             <h1 className="text-[clamp(30px,4vw,52px)] font-extrabold tracking-tight leading-[1.12] text-white [text-wrap:balance]">
-              {lang === 'en'
-                ? 'A Quiet 31-Day Calendar Diary Built for Everyday Life.'
-                : 'Catatan Harian Rapi yang Selalu Siap Dibuka Kapan Saja.'}
+              {headlineLines.map((line, i) => (
+                <span key={i} className={headlineLines.length > 1 ? 'block' : undefined}>
+                  {line}
+                </span>
+              ))}
             </h1>
 
             <p className="mt-5 text-[15.5px] sm:text-[17.5px] leading-relaxed text-slate-200/90 max-w-[540px]">
-              {lang === 'en'
-                ? 'Log meals, drinks, spending, income, menstrual cycles, work notes, and personal reflections with exact hour and minute timestamps. Free to use, clean workspace, with full control over public or private visibility.'
-                : 'Catat makan, minum, belanja, uang masuk, siklus menstrual, pekerjaan, dan diary dengan jam serta menit akurat. Gratis digunakan, ruang kerja rapi, dan kendali penuh atas privasi kalender maupun timeline Anda.'}
+              {subheadline}
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -266,11 +401,11 @@ export function FrontpageHero({
                       opacity="0.88"
                     />
                   </svg>
-                  {lang === 'en' ? 'Start with Google' : 'Mulai dengan Google'}
+                  {primaryCta}
                 </button>
               )}
 
-              {demoLoginEnabled && onDemoLogin ? (
+              {useDemoButton ? (
                 <button
                   type="button"
                   onClick={onDemoLogin}
@@ -283,9 +418,7 @@ export function FrontpageHero({
                     ? lang === 'en'
                       ? 'Opening Demo…'
                       : 'Membuka Demo…'
-                    : lang === 'en'
-                      ? 'Try Demo Account'
-                      : 'Masuk Akun Demo'}
+                    : secondaryDemoCta}
                 </button>
               ) : (
                 <button
@@ -294,17 +427,17 @@ export function FrontpageHero({
                   className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl text-sm font-semibold text-white border border-white/20 backdrop-blur-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   style={{ backgroundColor: theme.btnSecBg }}
                 >
-                  {lang === 'en' ? 'Try Calendar Demo' : 'Lihat Demo Kalender'}
+                  {secondaryJumpCta}
                   <ArrowDown className="h-4 w-4" />
                 </button>
               )}
             </div>
 
-            <p className="mt-5 text-xs sm:text-[13px] text-slate-300/85">
-              {lang === 'en'
-                ? 'No widget or code to install · 7 activity categories · Public or private control'
-                : 'Tanpa pasang kode atau widget · 7 kategori aktivitas · Kalender publik atau privat'}
-            </p>
+            {microCopy && (
+              <p className="mt-5 text-xs sm:text-[13px] text-slate-300/85">
+                {microCopy}
+              </p>
+            )}
           </div>
 
           {/* Right Portrait + Floating Glass Cards (mirroring komen.web.id) */}
@@ -388,7 +521,7 @@ export function FrontpageHero({
 
           <button
             type="button"
-            onClick={onNextTheme}
+            onClick={handleCycleThemeAndCopy}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>

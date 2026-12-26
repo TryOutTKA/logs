@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Lock } from 'lucide-react';
-import type { DiaryCategory, DiaryEntry, PublicProfileResponse, UiLang } from '../types';
-import { makeDateKey, makeMonthKey } from '../utils/diaryHelpers';
+import type {
+  CustomCategory,
+  DiaryCategory,
+  DiaryEntry,
+  PublicProfileResponse,
+  UiLang,
+} from '../types';
+import {
+  DEFAULT_CURRENCY_CODE,
+  makeDateKey,
+  makeMonthKey,
+  sanitizeCurrencyCode,
+  sanitizeCustomCategories,
+} from '../utils/diaryHelpers';
 import { CalendarGrid } from './CalendarGrid';
 import { DayDetailPanel } from './DayDetailPanel';
 import { SummaryStrip } from './SummaryStrip';
@@ -10,8 +22,17 @@ interface PublicProfileViewProps {
   username: string;
   lang: UiLang;
   onBack: () => void;
-  onShareEntry: (entry: DiaryEntry, hideAmount: boolean) => void;
-  onShareDay: (dk: string, dayEntries: DiaryEntry[], hideAmount: boolean) => void;
+  onShareEntry: (
+    entry: DiaryEntry,
+    hideAmount: boolean,
+    options?: { currencyCode?: string; customCategories?: CustomCategory[] },
+  ) => void;
+  onShareDay: (
+    dk: string,
+    dayEntries: DiaryEntry[],
+    hideAmount: boolean,
+    options?: { currencyCode?: string; customCategories?: CustomCategory[] },
+  ) => void;
 }
 
 export function PublicProfileView({
@@ -117,12 +138,15 @@ export function PublicProfileView({
   const { profile, access, entries = [], calendar_days = [] } = data;
   const hideAmounts = profile.hide_amounts_public;
   const hideMenstrual = profile.hide_menstrual_public;
+  const currencyCode = sanitizeCurrencyCode(profile.currency_code || DEFAULT_CURRENCY_CODE);
+  const customCategories = sanitizeCustomCategories(profile.custom_categories);
   const hiddenCategories: DiaryCategory[] = Array.isArray(profile.hidden_categories_public)
     ? profile.hidden_categories_public
     : hideMenstrual
       ? ['menstrual']
       : [];
   const daySummary = calendar_days.find((d) => d.date === selectedDate);
+  const shareOpts = { currencyCode, customCategories };
 
   return (
     <main className="max-w-[1280px] mx-auto px-4 sm:px-5 py-6 pb-16">
@@ -192,6 +216,8 @@ export function PublicProfileView({
             entries={access === 'calendar_only' ? undefined : entries}
             summaries={access === 'calendar_only' ? calendar_days : undefined}
             hideAmounts={hideAmounts}
+            currencyCode={currencyCode}
+            customCategories={customCategories}
           />
 
           {access === 'timeline_only' ? (
@@ -203,8 +229,10 @@ export function PublicProfileView({
                 lang={lang}
                 readOnly
                 hideAmounts={hideAmounts}
-                onShareEntry={(e) => onShareEntry(e, hideAmounts)}
-                onShareDay={(dk, list) => onShareDay(dk, list, hideAmounts)}
+                currencyCode={currencyCode}
+                customCategories={customCategories}
+                onShareEntry={(e) => onShareEntry(e, hideAmounts, shareOpts)}
+                onShareDay={(dk, list) => onShareDay(dk, list, hideAmounts, shareOpts)}
               />
             </div>
           ) : (
@@ -217,6 +245,8 @@ export function PublicProfileView({
                 lang={lang}
                 entries={access === 'full' ? entries : undefined}
                 summaries={access === 'calendar_only' ? calendar_days : undefined}
+                customCategories={customCategories}
+                currencyCode={currencyCode}
                 hideAmounts={hideAmounts}
                 hideMenstrual={hideMenstrual}
                 hiddenCategories={hiddenCategories}
@@ -245,8 +275,10 @@ export function PublicProfileView({
                 hideTimeline={access === 'calendar_only'}
                 daySummary={daySummary}
                 hideAmounts={hideAmounts}
-                onShareEntry={(e) => onShareEntry(e, hideAmounts)}
-                onShareDay={(dk, list) => onShareDay(dk, list, hideAmounts)}
+                currencyCode={currencyCode}
+                customCategories={customCategories}
+                onShareEntry={(e) => onShareEntry(e, hideAmounts, shareOpts)}
+                onShareDay={(dk, list) => onShareDay(dk, list, hideAmounts, shareOpts)}
               />
             </section>
           )}

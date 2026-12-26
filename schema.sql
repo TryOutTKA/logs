@@ -17,12 +17,14 @@ CREATE TABLE IF NOT EXISTS users (
     bio TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
     lang TEXT NOT NULL DEFAULT 'id',                -- 'id' | 'en'
+    currency_code TEXT NOT NULL DEFAULT 'IDR',      -- ISO 4217 3-letter currency code (e.g. IDR, USD, SGD, EUR)
     calendar_public INTEGER NOT NULL DEFAULT 0,     -- 0=private, 1=public
     timeline_public INTEGER NOT NULL DEFAULT 0,     -- 0=private, 1=public
-    hide_amounts_public INTEGER NOT NULL DEFAULT 1, -- 1=strip Rp amounts on public view
+    hide_amounts_public INTEGER NOT NULL DEFAULT 1, -- 1=strip financial amounts on public view
     hide_menstrual_public INTEGER NOT NULL DEFAULT 1, -- 1=hide menstrual entries on public view (synced)
     hidden_categories_public TEXT NOT NULL DEFAULT '["menstrual"]', -- JSON array of categories hidden on public view
     enabled_categories TEXT NOT NULL DEFAULT '["makan","minum","belanja","uang_masuk","menstrual","pekerjaan","diary"]',
+    custom_categories TEXT NOT NULL DEFAULT '[]',   -- JSON array of user-defined {id,label,color,amount_type}
     default_category_mode TEXT NOT NULL DEFAULT 'last_used', -- 'last_used' | 'most_used' | 'fixed'
     default_category TEXT NOT NULL DEFAULT 'diary',
     last_used_category TEXT NOT NULL DEFAULT '',
@@ -34,14 +36,14 @@ CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone != '';
 
--- 2. Daily log entries (up to 18 selectable diary categories)
+-- 2. Daily log entries (18 built-in + user-defined custom categories)
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     entry_date TEXT NOT NULL,                       -- YYYY-MM-DD
     entry_time TEXT NOT NULL,                       -- HH:mm (24h)
-    category TEXT NOT NULL DEFAULT 'diary',         -- makan | minum | belanja | uang_masuk | menstrual | pekerjaan | diary | olahraga | tidur | kesehatan | ibadah | mood | belajar | transport | tagihan | tabungan | hobi | keluarga
-    amount INTEGER NOT NULL DEFAULT 0,              -- Rupiah (non-negative integer)
+    category TEXT NOT NULL DEFAULT 'diary',         -- built-in category or custom_* id
+    amount REAL NOT NULL DEFAULT 0,                 -- numeric amount in user's currency_code (non-negative)
     note TEXT NOT NULL,                             -- entry text (max 500 chars)
     is_public INTEGER NOT NULL DEFAULT 1,           -- per-entry override when user profile allows public view
     network_hash BLOB DEFAULT NULL,                 -- 8-byte HMAC-SHA256(NETWORK_SALT, IP prefix) for anti-spam only

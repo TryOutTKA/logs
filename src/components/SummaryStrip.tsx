@@ -1,5 +1,11 @@
-import type { DiaryEntry, PublicDaySummary, UiLang } from '../types';
-import { formatRp, formatShortDate, getMonthTitle } from '../utils/diaryHelpers';
+import type { CustomCategory, DiaryEntry, PublicDaySummary, UiLang } from '../types';
+import {
+  DEFAULT_CURRENCY_CODE,
+  formatCurrency,
+  formatShortDate,
+  getCategoryAmountType,
+  getMonthTitle,
+} from '../utils/diaryHelpers';
 
 interface SummaryStripProps {
   year: number;
@@ -9,6 +15,8 @@ interface SummaryStripProps {
   entries?: DiaryEntry[];
   summaries?: PublicDaySummary[];
   hideAmounts?: boolean;
+  currencyCode?: string;
+  customCategories?: CustomCategory[];
 }
 
 export function SummaryStrip({
@@ -19,6 +27,8 @@ export function SummaryStrip({
   entries = [],
   summaries,
   hideAmounts = false,
+  currencyCode = DEFAULT_CURRENCY_CODE,
+  customCategories = [],
 }: SummaryStripProps) {
   const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
 
@@ -42,8 +52,9 @@ export function SummaryStrip({
       totalEntries += 1;
       daySet.add(it.entry_date);
       if (it.entry_date === selectedDate) selectedCount += 1;
-      if (it.category === 'uang_masuk') totalIncome += it.amount || 0;
-      else totalSpend += it.amount || 0;
+      const amtType = getCategoryAmountType(it.category, customCategories);
+      if (amtType === 'income') totalIncome += it.amount || 0;
+      else if (amtType === 'expense') totalSpend += it.amount || 0;
     }
     activeDays = daySet.size;
   }
@@ -82,12 +93,12 @@ export function SummaryStrip({
           {lang === 'en' ? 'Monthly Spending' : 'Pengeluaran Bulan Ini'}
         </div>
         <div className="text-[17px] sm:text-[21px] font-extrabold tracking-tight text-amber-800 tabular-nums truncate">
-          {hideAmounts ? '••••' : formatRp(totalSpend)}
+          {hideAmounts ? '••••' : formatCurrency(totalSpend, currencyCode)}
         </div>
         <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 tabular-nums truncate">
           {lang === 'en' ? 'Income: ' : 'Uang masuk: '}
           <span className="font-semibold text-green-700">
-            {hideAmounts ? '••••' : `+${formatRp(totalIncome)}`}
+            {hideAmounts ? '••••' : `+${formatCurrency(totalIncome, currencyCode)}`}
           </span>
         </div>
       </div>

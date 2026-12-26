@@ -1,6 +1,77 @@
-import type { DefaultCategoryMode, DiaryCategory, DiaryEntry, UiLang } from '../types';
+import type {
+  BuiltInCategory,
+  CategoryAmountType,
+  CategoryColorKey,
+  CustomCategory,
+  DefaultCategoryMode,
+  DiaryCategory,
+  DiaryEntry,
+  UiLang,
+} from '../types';
 
-export const DEFAULT_ENABLED_CATEGORIES: DiaryCategory[] = [
+export const DEFAULT_CURRENCY_CODE = 'IDR';
+export const MAX_CUSTOM_CATEGORIES = 30;
+
+export const CURRENCY_OPTIONS: Array<{
+  code: string;
+  symbol: string;
+  idLabel: string;
+  enLabel: string;
+}> = [
+  { code: 'IDR', symbol: 'Rp', idLabel: 'Rupiah Indonesia (IDR)', enLabel: 'Indonesian Rupiah (IDR)' },
+  { code: 'USD', symbol: '$', idLabel: 'Dolar AS (USD)', enLabel: 'US Dollar (USD)' },
+  { code: 'SGD', symbol: 'S$', idLabel: 'Dolar Singapura (SGD)', enLabel: 'Singapore Dollar (SGD)' },
+  { code: 'MYR', symbol: 'RM', idLabel: 'Ringgit Malaysia (MYR)', enLabel: 'Malaysian Ringgit (MYR)' },
+  { code: 'EUR', symbol: '€', idLabel: 'Euro (EUR)', enLabel: 'Euro (EUR)' },
+  { code: 'GBP', symbol: '£', idLabel: 'Pound Sterling (GBP)', enLabel: 'British Pound (GBP)' },
+  { code: 'JPY', symbol: '¥', idLabel: 'Yen Jepang (JPY)', enLabel: 'Japanese Yen (JPY)' },
+  { code: 'AUD', symbol: 'A$', idLabel: 'Dolar Australia (AUD)', enLabel: 'Australian Dollar (AUD)' },
+  { code: 'KRW', symbol: '₩', idLabel: 'Won Korea (KRW)', enLabel: 'South Korean Won (KRW)' },
+  { code: 'CNY', symbol: '¥', idLabel: 'Yuan Tiongkok (CNY)', enLabel: 'Chinese Yuan (CNY)' },
+  { code: 'THB', symbol: '฿', idLabel: 'Baht Thailand (THB)', enLabel: 'Thai Baht (THB)' },
+  { code: 'SAR', symbol: 'SAR', idLabel: 'Riyal Arab Saudi (SAR)', enLabel: 'Saudi Riyal (SAR)' },
+  { code: 'PHP', symbol: '₱', idLabel: 'Peso Filipina (PHP)', enLabel: 'Philippine Peso (PHP)' },
+  { code: 'INR', symbol: '₹', idLabel: 'Rupee India (INR)', enLabel: 'Indian Rupee (INR)' },
+  { code: 'HKD', symbol: 'HK$', idLabel: 'Dolar Hong Kong (HKD)', enLabel: 'Hong Kong Dollar (HKD)' },
+  { code: 'TWD', symbol: 'NT$', idLabel: 'Dolar Taiwan (TWD)', enLabel: 'New Taiwan Dollar (TWD)' },
+];
+
+const ZERO_DECIMAL_CURRENCIES = new Set(['IDR', 'JPY', 'KRW', 'VND', 'CLP', 'ISK']);
+
+export const CUSTOM_COLOR_KEYS: CategoryColorKey[] = [
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'indigo',
+  'violet',
+  'pink',
+  'rose',
+  'orange',
+  'amber',
+  'lime',
+  'slate',
+];
+
+export const CUSTOM_COLOR_PALETTE: Record<
+  CategoryColorKey,
+  { idLabel: string; enLabel: string; dot: string; text: string; bg: string; ring: string }
+> = {
+  emerald: { idLabel: 'Hijau Emerald', enLabel: 'Emerald', dot: 'bg-emerald-600', text: 'text-emerald-800', bg: 'bg-emerald-50', ring: 'ring-emerald-600' },
+  teal: { idLabel: 'Teal', enLabel: 'Teal', dot: 'bg-teal-600', text: 'text-teal-800', bg: 'bg-teal-50', ring: 'ring-teal-600' },
+  cyan: { idLabel: 'Cyan', enLabel: 'Cyan', dot: 'bg-cyan-600', text: 'text-cyan-800', bg: 'bg-cyan-50', ring: 'ring-cyan-600' },
+  sky: { idLabel: 'Biru Langit', enLabel: 'Sky', dot: 'bg-sky-600', text: 'text-sky-800', bg: 'bg-sky-50', ring: 'ring-sky-600' },
+  indigo: { idLabel: 'Indigo', enLabel: 'Indigo', dot: 'bg-indigo-600', text: 'text-indigo-800', bg: 'bg-indigo-50', ring: 'ring-indigo-600' },
+  violet: { idLabel: 'Ungu Violet', enLabel: 'Violet', dot: 'bg-violet-600', text: 'text-violet-800', bg: 'bg-violet-50', ring: 'ring-violet-600' },
+  pink: { idLabel: 'Merah Muda', enLabel: 'Pink', dot: 'bg-pink-600', text: 'text-pink-800', bg: 'bg-pink-50', ring: 'ring-pink-600' },
+  rose: { idLabel: 'Rose', enLabel: 'Rose', dot: 'bg-rose-600', text: 'text-rose-800', bg: 'bg-rose-50', ring: 'ring-rose-600' },
+  orange: { idLabel: 'Oranye', enLabel: 'Orange', dot: 'bg-orange-600', text: 'text-orange-800', bg: 'bg-orange-50', ring: 'ring-orange-600' },
+  amber: { idLabel: 'Amber', enLabel: 'Amber', dot: 'bg-amber-600', text: 'text-amber-800', bg: 'bg-amber-50', ring: 'ring-amber-600' },
+  lime: { idLabel: 'Lime', enLabel: 'Lime', dot: 'bg-lime-600', text: 'text-lime-800', bg: 'bg-lime-50', ring: 'ring-lime-600' },
+  slate: { idLabel: 'Abu Slate', enLabel: 'Slate', dot: 'bg-slate-600', text: 'text-slate-800', bg: 'bg-slate-100', ring: 'ring-slate-600' },
+};
+
+export const DEFAULT_ENABLED_CATEGORIES: BuiltInCategory[] = [
   'makan',
   'minum',
   'belanja',
@@ -10,7 +81,7 @@ export const DEFAULT_ENABLED_CATEGORIES: DiaryCategory[] = [
   'diary',
 ];
 
-export const CAT_ORDER: DiaryCategory[] = [
+export const CAT_ORDER: BuiltInCategory[] = [
   'makan',
   'minum',
   'belanja',
@@ -35,7 +106,7 @@ export const CAT_GROUPS: Array<{
   id: string;
   idLabel: string;
   enLabel: string;
-  categories: DiaryCategory[];
+  categories: BuiltInCategory[];
 }> = [
   {
     id: 'core',
@@ -58,7 +129,7 @@ export const CAT_GROUPS: Array<{
 ];
 
 export const CAT_META: Record<
-  DiaryCategory,
+  BuiltInCategory,
   {
     idLabel: string;
     enLabel: string;
@@ -195,17 +266,142 @@ export const CAT_META: Record<
   },
 };
 
-export function catLabel(cat: DiaryCategory, lang: UiLang): string {
-  const meta = CAT_META[cat] || CAT_META.diary;
+export function isCustomCategoryId(raw: string): boolean {
+  return /^custom_[a-z0-9_]{1,40}$/.test(String(raw || '').trim());
+}
+
+export function makeCustomCategoryId(label: string, existing: CustomCategory[] = []): string {
+  const baseSlug = String(label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 28);
+  const root = `custom_${baseSlug || 'kategori'}`;
+  const taken = new Set(existing.map((c) => c.id));
+  if (!taken.has(root)) return root;
+  let n = 2;
+  while (taken.has(`${root}_${n}`) && n < 999) n += 1;
+  return `${root}_${n}`;
+}
+
+export function sanitizeCustomCategories(input: unknown): CustomCategory[] {
+  if (!Array.isArray(input)) return [];
+  const colorSet = new Set<string>(CUSTOM_COLOR_KEYS);
+  const amountTypes = new Set<string>(['expense', 'income', 'none']);
+  const seen = new Set<string>();
+  const out: CustomCategory[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    const id = String(raw.id || '').trim().toLowerCase();
+    const label = String(raw.label || '').trim().slice(0, 32);
+    if (!isCustomCategoryId(id) || !label || seen.has(id)) continue;
+    const colorRaw = String(raw.color || 'emerald').trim();
+    const color = (colorSet.has(colorRaw) ? colorRaw : 'emerald') as CategoryColorKey;
+    const typeRaw = String(raw.amount_type || 'expense').trim();
+    const amount_type = (amountTypes.has(typeRaw) ? typeRaw : 'expense') as CategoryAmountType;
+    seen.add(id);
+    out.push({ id, label, color, amount_type });
+    if (out.length >= MAX_CUSTOM_CATEGORIES) break;
+  }
+  return out;
+}
+
+export function getAllOrderedCategories(customCategories?: CustomCategory[]): DiaryCategory[] {
+  const customIds = (customCategories || []).map((c) => c.id);
+  return [...CAT_ORDER, ...customIds];
+}
+
+export function getCategoryMeta(
+  cat: string,
+  customCategories?: CustomCategory[],
+): {
+  idLabel: string;
+  enLabel: string;
+  dot: string;
+  text: string;
+  bg: string;
+  amount_type: CategoryAmountType;
+  isCustom: boolean;
+} {
+  if (cat in CAT_META) {
+    const builtIn = CAT_META[cat as BuiltInCategory];
+    return {
+      ...builtIn,
+      amount_type: cat === 'uang_masuk' ? 'income' : 'expense',
+      isCustom: false,
+    };
+  }
+  const found = customCategories?.find((c) => c.id === cat);
+  if (found) {
+    const palette = CUSTOM_COLOR_PALETTE[found.color] || CUSTOM_COLOR_PALETTE.slate;
+    return {
+      idLabel: found.label,
+      enLabel: found.label,
+      dot: palette.dot,
+      text: palette.text,
+      bg: palette.bg,
+      amount_type: found.amount_type,
+      isCustom: true,
+    };
+  }
+  const fallbackLabel = isCustomCategoryId(cat)
+    ? cat
+        .slice('custom_'.length)
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (m) => m.toUpperCase())
+    : cat;
+  return {
+    idLabel: fallbackLabel || 'Diary',
+    enLabel: fallbackLabel || 'Diary',
+    dot: 'bg-slate-500',
+    text: 'text-slate-700',
+    bg: 'bg-slate-100',
+    amount_type: 'expense',
+    isCustom: isCustomCategoryId(cat),
+  };
+}
+
+export function catLabel(
+  cat: DiaryCategory,
+  lang: UiLang,
+  customCategories?: CustomCategory[],
+): string {
+  const meta = getCategoryMeta(cat, customCategories);
   return lang === 'en' ? meta.enLabel : meta.idLabel;
 }
 
-export function sanitizeEnabledCategories(input: unknown): DiaryCategory[] {
-  const allowed = new Set<string>(CAT_ORDER);
+export function getCategoryAmountType(
+  cat: DiaryCategory,
+  customCategories?: CustomCategory[],
+): CategoryAmountType {
+  if (cat === 'uang_masuk') return 'income';
+  if (cat in CAT_META) return 'expense';
+  const found = customCategories?.find((c) => c.id === cat);
+  return found ? found.amount_type : 'expense';
+}
+
+export function isIncomeCategory(cat: DiaryCategory, customCategories?: CustomCategory[]): boolean {
+  return getCategoryAmountType(cat, customCategories) === 'income';
+}
+
+export function isAmountEnabledCategory(
+  cat: DiaryCategory,
+  customCategories?: CustomCategory[],
+): boolean {
+  return getCategoryAmountType(cat, customCategories) !== 'none';
+}
+
+export function sanitizeEnabledCategories(
+  input: unknown,
+  customCategories?: CustomCategory[],
+): DiaryCategory[] {
+  const allowed = new Set<string>(getAllOrderedCategories(customCategories));
   if (!Array.isArray(input)) return [...DEFAULT_ENABLED_CATEGORIES];
   const unique: DiaryCategory[] = [];
   for (const raw of input) {
-    const c = String(raw || '') as DiaryCategory;
+    const c = String(raw || '').trim() as DiaryCategory;
     if (allowed.has(c) && !unique.includes(c)) unique.push(c);
   }
   return unique.length > 0 ? unique : [...DEFAULT_ENABLED_CATEGORIES];
@@ -407,18 +603,73 @@ export function formatDayMonth(dateKey: string, lang: UiLang): string {
   return `${Number(ds)} ${months[Number(ms) - 1]}`;
 }
 
+export function sanitizeCurrencyCode(raw: unknown): string {
+  const code = String(raw || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+  return /^[A-Z]{3}$/.test(code) ? code : DEFAULT_CURRENCY_CODE;
+}
+
+export function isZeroDecimalCurrency(code?: string): boolean {
+  return ZERO_DECIMAL_CURRENCIES.has(sanitizeCurrencyCode(code));
+}
+
+export function getCurrencySymbol(code?: string): string {
+  const c = sanitizeCurrencyCode(code);
+  const preset = CURRENCY_OPTIONS.find((item) => item.code === c);
+  return preset ? preset.symbol : c;
+}
+
+export function formatCurrency(n: number, currencyCode: string = DEFAULT_CURRENCY_CODE): string {
+  const code = sanitizeCurrencyCode(currencyCode);
+  const raw = Number(n) || 0;
+  const zeroDec = ZERO_DECIMAL_CURRENCIES.has(code);
+  const val = zeroDec ? Math.round(raw) : Math.round(raw * 100) / 100;
+  if (code === 'IDR') {
+    if (!val) return 'Rp0';
+    return `Rp${Math.round(val).toLocaleString('id-ID')}`;
+  }
+  const hasFraction = !zeroDec && Math.abs(val % 1) > 0.001;
+  try {
+    return new Intl.NumberFormat(code === 'EUR' ? 'de-DE' : 'en-US', {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: hasFraction ? 2 : 0,
+      maximumFractionDigits: zeroDec ? 0 : 2,
+    }).format(val);
+  } catch {
+    return `${code} ${val.toLocaleString('en-US', {
+      minimumFractionDigits: hasFraction ? 2 : 0,
+      maximumFractionDigits: zeroDec ? 0 : 2,
+    })}`;
+  }
+}
+
+export function formatCurrencyCompact(
+  n: number,
+  currencyCode: string = DEFAULT_CURRENCY_CODE,
+): string {
+  const code = sanitizeCurrencyCode(currencyCode);
+  const v = Number(n) || 0;
+  if (!v) return '';
+  if (code === 'IDR') {
+    const r = Math.round(v);
+    if (r >= 1_000_000) return `${(r / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}jt`;
+    if (r >= 1_000) return `${Math.round(r / 1_000)}k`;
+    return String(r);
+  }
+  const sym = getCurrencySymbol(code);
+  const prefix = sym.length <= 2 ? sym : '';
+  if (v >= 1_000_000) return `${prefix}${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (v >= 1_000) return `${prefix}${(v / 1_000).toFixed(v >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k`;
+  const rounded = ZERO_DECIMAL_CURRENCIES.has(code) ? Math.round(v) : Math.round(v * 100) / 100;
+  return `${prefix}${rounded}`;
+}
+
 export function formatRp(n: number): string {
-  const v = Math.round(Number(n) || 0);
-  if (!v) return 'Rp0';
-  return `Rp${v.toLocaleString('id-ID')}`;
+  return formatCurrency(n, 'IDR');
 }
 
 export function formatRpCompact(n: number): string {
-  const v = Math.round(Number(n) || 0);
-  if (!v) return '';
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}jt`;
-  if (v >= 1_000) return `${Math.round(v / 1_000)}k`;
-  return String(v);
+  return formatCurrencyCompact(n, 'IDR');
 }
 
 export function nowTimeHHMM(): string {
@@ -426,13 +677,22 @@ export function nowTimeHHMM(): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-export function buildEntryShareText(entry: DiaryEntry, lang: UiLang, hideAmount = false): string {
-  const label = catLabel(entry.category, lang);
+export function buildEntryShareText(
+  entry: DiaryEntry,
+  lang: UiLang,
+  hideAmount = false,
+  options?: { currencyCode?: string; customCategories?: CustomCategory[] },
+): string {
+  const currencyCode = options?.currencyCode || DEFAULT_CURRENCY_CODE;
+  const customCategories = options?.customCategories;
+  const label = catLabel(entry.category, lang, customCategories);
+  const amtType = getCategoryAmountType(entry.category, customCategories);
+  const isPlus = amtType === 'income' || entry.category === 'tabungan';
   const amt =
-    !hideAmount && entry.amount > 0
-      ? entry.category === 'uang_masuk' || entry.category === 'tabungan'
-        ? ` (+${formatRp(entry.amount)})`
-        : ` (${formatRp(entry.amount)})`
+    !hideAmount && amtType !== 'none' && entry.amount > 0
+      ? isPlus
+        ? ` (+${formatCurrency(entry.amount, currencyCode)})`
+        : ` (${formatCurrency(entry.amount, currencyCode)})`
       : '';
   const atWord = lang === 'en' ? 'at' : 'pukul';
   const footer = lang === 'en' ? '— logged with logs.my.id' : '— dicatat di logs.my.id';
@@ -444,20 +704,25 @@ export function buildDayShareText(
   entries: DiaryEntry[],
   lang: UiLang,
   hideAmount = false,
+  options?: { currencyCode?: string; customCategories?: CustomCategory[] },
 ): string {
+  const currencyCode = options?.currencyCode || DEFAULT_CURRENCY_CODE;
+  const customCategories = options?.customCategories;
   const header =
     lang === 'en'
       ? `Logs for ${formatLongDate(dateKey, lang)}:`
       : `Catatan ${formatLongDate(dateKey, lang)}:`;
   const lines = [header];
   entries.slice(0, 8).forEach((it) => {
+    const amtType = getCategoryAmountType(it.category, customCategories);
+    const isPlus = amtType === 'income' || it.category === 'tabungan';
     const amt =
-      !hideAmount && it.amount > 0
-        ? it.category === 'uang_masuk' || it.category === 'tabungan'
-          ? ` [+${formatRp(it.amount)}]`
-          : ` [${formatRp(it.amount)}]`
+      !hideAmount && amtType !== 'none' && it.amount > 0
+        ? isPlus
+          ? ` [+${formatCurrency(it.amount, currencyCode)}]`
+          : ` [${formatCurrency(it.amount, currencyCode)}]`
         : '';
-    lines.push(`• ${it.entry_time} (${catLabel(it.category, lang)})${amt} — ${it.note}`);
+    lines.push(`• ${it.entry_time} (${catLabel(it.category, lang, customCategories)})${amt} — ${it.note}`);
   });
   if (entries.length > 8) {
     lines.push(

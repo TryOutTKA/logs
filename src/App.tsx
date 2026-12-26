@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type {
   CategoryPrefs,
+  CustomCategory,
   DiaryCategory,
   DiaryEntry,
   PublicConfig,
@@ -19,13 +20,17 @@ import type {
 import {
   buildDayShareText,
   buildEntryShareText,
+  DEFAULT_CURRENCY_CODE,
   DEFAULT_ENABLED_CATEGORIES,
   formatShortDate,
   generateDemoMonthEntries,
+  getAllOrderedCategories,
   isValidPublicIdentifier,
   makeDateKey,
   makeMonthKey,
   resolveDefaultCategory,
+  sanitizeCurrencyCode,
+  sanitizeCustomCategories,
   sanitizeEnabledCategories,
 } from './utils/diaryHelpers';
 import { BrandLogo, FlagLangToggle } from './components/BrandLogo';
@@ -101,6 +106,8 @@ function loadDemoEntries(year: number, monthIdx: number, lang: UiLang): DiaryEnt
 function defaultDemoCatPrefs(): CategoryPrefs {
   return {
     enabled_categories: [...DEFAULT_ENABLED_CATEGORIES],
+    custom_categories: [],
+    currency_code: DEFAULT_CURRENCY_CODE,
     default_category_mode: 'last_used',
     default_category: 'diary',
     last_used_category: null,
@@ -113,7 +120,9 @@ function loadDemoCatPrefs(): CategoryPrefs {
     const raw = localStorage.getItem(DEMO_CAT_PREFS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<CategoryPrefs>;
-    const enabled = sanitizeEnabledCategories(parsed.enabled_categories);
+    const customCategories = sanitizeCustomCategories(parsed.custom_categories);
+    const currencyCode = sanitizeCurrencyCode(parsed.currency_code || DEFAULT_CURRENCY_CODE);
+    const enabled = sanitizeEnabledCategories(parsed.enabled_categories, customCategories);
     const mode =
       parsed.default_category_mode === 'most_used' ||
       parsed.default_category_mode === 'fixed' ||
@@ -130,6 +139,8 @@ function loadDemoCatPrefs(): CategoryPrefs {
         : null;
     return {
       enabled_categories: enabled,
+      custom_categories: customCategories,
+      currency_code: currencyCode,
       default_category_mode: mode,
       default_category: fixed,
       last_used_category: lastUsed,
@@ -618,34 +629,19 @@ export default function App() {
     setSelectedDate(makeDateKey(t.getFullYear(), t.getMonth(), t.getDate()));
   };
 
-  const openShareEntry = (entry: DiaryEntry, hideAmount = false) => {
-    setShareModal({
-      open: true,
-      title: lang === 'en' ? `Share Log (${entry.entry_time})` : `Bagikan Catatan (${entry.entry_time})`,
-      text: buildEntryShareText(entry, lang, hideAmount),
-    });
-  };
-
-  const openShareDay = (dk: string, dayEntries: DiaryEntry[], hideAmount = false) => {
-    const title =
-      lang === 'en'
-        ? `Share ${formatShortDate(dk, lang)}`
-        : `Bagikan Ringkasan ${formatShortDate(dk, lang)}`;
-    const text = dayEntries.length
-      ? buildDayShareText(dk, dayEntries, lang, hideAmount)
-      : lang === 'en'
-        ? `No logs yet on ${formatShortDate(dk, lang)} — tracked with logs.my.id`
-        : `Belum ada catatan pada ${formatShortDate(dk, lang)} — dibuat dengan logs.my.id`;
-    setShareModal({ open: true, title, text });
-  };
-
   const monthPrefix = `${makeMonthKey(year, monthIdx)}-`;
   const monthEntries = entries.filter((e) => e.entry_date.startsWith(monthPrefix));
   const showFrontpage = route.view === 'home' && !user;
 
+  const activeCustomCategories = user
+    ? sanitizeCustomCategories(user.custom_categories)
+    : sanitizeCustomCategories(demoCatPrefs.custom_categories);
+  const activeCurrencyCode = user
+    ? sanitizeCurrencyCode(user.currency_code || DEFAULT_CURRENCY_CODE)
+    : sanitizeCurrencyCode(demoCatPrefs.currency_code || DEFAULT_CURRENCY_CODE);
   const activeEnabledCategories = user
-    ? sanitizeEnabledCategories(user.enabled_categories)
-    : sanitizeEnabledCategories(demoCatPrefs.enabled_categories);
+    ? sanitizeEnabledCategories(user.enabled_categories, activeCustomCategories)
+    : sanitizeEnabledCategories(demoCatPrefs.enabled_categories, activeCustomCategories);
   const activeDefaultMode = user
     ? user.default_category_mode || 'last_used'
     : demoCatPrefs.default_category_mode;
@@ -663,6 +659,45 @@ export default function App() {
     entries: monthEntries,
     lang,
   });
+
+  const openShareEntry = (
+    entry: DiaryEntry,
+    hideAmount = false,
+    options?: { currencyCode?: string; customCategories?: CustomCategory[] },
+  ) => {
+    const shareOpts = options || {
+      currencyCode: activeCurrencyCode,
+      customCategories: activeCustomCategories,
+    };
+    setShareModal({
+      open: true,
+      title: lang === 'en' ? `Share Log (${entry.entry_time})` : `Bagikan Catatan (${entry.entry_time})`,
+      text: buildEntryShareText(entry, lang, hideAmount, shareOpts),
+    });
+  };
+
+  const openShareDay = (
+    dk: string,
+    dayEntries: DiaryEntry[],
+    hideAmount = false,
+    options?: { currencyCode?: string; customCategories?: CustomCategory[] },
+  ) => {
+    const shareOpts = options || {
+      currencyCode: activeCurrencyCode,
+      customCategories: activeCustomCategories,
+    };
+    const title =
+      lang === 'en'
+        ? `Share ${formatShortDate(dk, lang)}`
+        : `Bagikan Ringkasan ${formatShortDate(dk, lang)}`;
+    const text = dayEntries.length
+      ? buildDayShareText(dk, dayEntries, lang, hideAmount, shareOpts)
+      : lang === 'en'
+        ? `No logs yet on ${formatShortDate(dk, lang)} — tracked with logs.my.id`
+        : `Belum ada catatan pada ${formatShortDate(dk, lang)} — dibuat dengan logs.my.id`;
+    setShareModal({ open: true, title, text });
+  };
+
   const handleManageCategories = () => {
     if (user) openSettings('categories');
     else setDemoCatModalOpen(true);
@@ -889,6 +924,8 @@ export default function App() {
                   selectedDate={selectedDate}
                   lang={lang}
                   entries={monthEntries}
+                  currencyCode={activeCurrencyCode}
+                  customCategories={activeCustomCategories}
                 />
 
                 <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.42fr)_minmax(340px,0.98fr)] gap-5 items-start">
@@ -900,6 +937,8 @@ export default function App() {
                     lang={lang}
                     entries={monthEntries}
                     enabledCategories={activeEnabledCategories}
+                    customCategories={activeCustomCategories}
+                    currencyCode={activeCurrencyCode}
                     sourceNote={
                       lang === 'en'
                         ? 'Interactive preview · Saved locally in your browser'
@@ -923,6 +962,8 @@ export default function App() {
                     filterCat={filterCat}
                     lang={lang}
                     enabledCategories={activeEnabledCategories}
+                    customCategories={activeCustomCategories}
+                    currencyCode={activeCurrencyCode}
                     defaultCategory={defaultCatInfo.category}
                     defaultCategoryReason={defaultCatInfo.reason}
                     turnstileSiteKey=""
@@ -1089,6 +1130,8 @@ export default function App() {
               selectedDate={selectedDate}
               lang={lang}
               entries={monthEntries}
+              currencyCode={activeCurrencyCode}
+              customCategories={activeCustomCategories}
             />
 
             {/* Main 2-column Calendar + Sticky Day Detail Workspace */}
@@ -1101,6 +1144,8 @@ export default function App() {
                 lang={lang}
                 entries={monthEntries}
                 enabledCategories={activeEnabledCategories}
+                customCategories={activeCustomCategories}
+                currencyCode={activeCurrencyCode}
                 sourceNote={lang === 'en' ? 'Synced to your account' : 'Tersimpan di akun Anda'}
                 onSelectDate={(dk) => {
                   setSelectedDate(dk);
@@ -1120,6 +1165,8 @@ export default function App() {
                 filterCat={filterCat}
                 lang={lang}
                 enabledCategories={activeEnabledCategories}
+                customCategories={activeCustomCategories}
+                currencyCode={activeCurrencyCode}
                 defaultCategory={defaultCatInfo.category}
                 defaultCategoryReason={defaultCatInfo.reason}
                 turnstileSiteKey={config.turnstileSiteKey}
@@ -1204,6 +1251,8 @@ export default function App() {
               <CategoryPrefsEditor
                 lang={lang}
                 enabledCategories={activeEnabledCategories}
+                customCategories={activeCustomCategories}
+                currencyCode={activeCurrencyCode}
                 defaultMode={activeDefaultMode}
                 fixedCategory={activeFixedCategory}
                 lastUsedCategory={activeLastUsedCategory}
@@ -1216,6 +1265,25 @@ export default function App() {
                       : next[0],
                   });
                 }}
+                onChangeCustomCategories={(nextCustom, nextEnabled) => {
+                  const enabledList = nextEnabled || activeEnabledCategories;
+                  const validSet = new Set(getAllOrderedCategories(nextCustom));
+                  updateDemoCatPrefs({
+                    custom_categories: nextCustom,
+                    enabled_categories: enabledList,
+                    default_category: enabledList.includes(activeFixedCategory)
+                      ? activeFixedCategory
+                      : enabledList[0],
+                    last_used_category:
+                      activeLastUsedCategory && validSet.has(activeLastUsedCategory)
+                        ? activeLastUsedCategory
+                        : null,
+                  });
+                  if (filterCat !== 'all' && !validSet.has(filterCat)) {
+                    setFilterCat('all');
+                  }
+                }}
+                onChangeCurrencyCode={(next) => updateDemoCatPrefs({ currency_code: next })}
                 onChangeMode={(next) => updateDemoCatPrefs({ default_category_mode: next })}
                 onChangeFixed={(next) => updateDemoCatPrefs({ default_category: next })}
               />

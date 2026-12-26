@@ -1,14 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, EyeOff, Trash2, X } from 'lucide-react';
-import type { DefaultCategoryMode, DiaryCategory, DiaryEntry, UiLang, UserProfile } from '../types';
+import type {
+  CustomCategory,
+  DefaultCategoryMode,
+  DiaryCategory,
+  DiaryEntry,
+  UiLang,
+  UserProfile,
+} from '../types';
 import {
   CAT_GROUPS,
   CAT_META,
-  CAT_ORDER,
   catLabel,
+  CURRENCY_OPTIONS,
+  DEFAULT_CURRENCY_CODE,
   DEFAULT_ENABLED_CATEGORIES,
   emailToAlias,
+  getAllOrderedCategories,
+  getCategoryMeta,
   normalizePhoneAlias,
+  sanitizeCurrencyCode,
+  sanitizeCustomCategories,
 } from '../utils/diaryHelpers';
 import { CategoryPrefsEditor } from './CategoryPrefsEditor';
 
@@ -59,6 +71,12 @@ export function SettingsModal({
         ? ['menstrual']
         : [],
   );
+  const [currencyCode, setCurrencyCode] = useState(
+    sanitizeCurrencyCode(user.currency_code || DEFAULT_CURRENCY_CODE),
+  );
+  const [customCats, setCustomCats] = useState<CustomCategory[]>(
+    sanitizeCustomCategories(user.custom_categories),
+  );
   const [enabledCats, setEnabledCats] = useState<DiaryCategory[]>(
     user.enabled_categories?.length ? user.enabled_categories : [...DEFAULT_ENABLED_CATEGORIES],
   );
@@ -81,6 +99,8 @@ export function SettingsModal({
     setAliasPhonePublic(Boolean(user.alias_phone_public));
     setDisplayName(user.display_name);
     setBio(user.bio);
+    setCurrencyCode(sanitizeCurrencyCode(user.currency_code || DEFAULT_CURRENCY_CODE));
+    setCustomCats(sanitizeCustomCategories(user.custom_categories));
     setCalendarPublic(user.calendar_public);
     setTimelinePublic(user.timeline_public);
     setHideAmounts(user.hide_amounts_public);
@@ -140,11 +160,13 @@ export function SettingsModal({
       alias_phone_public: canEnablePhoneAlias ? aliasPhonePublic : false,
       display_name: displayName.trim(),
       bio: bio.trim(),
+      currency_code: sanitizeCurrencyCode(currencyCode),
       calendar_public: calendarPublic,
       timeline_public: timelinePublic,
       hide_amounts_public: hideAmounts,
       hide_menstrual_public: hiddenCats.includes('menstrual'),
       hidden_categories_public: hiddenCats,
+      custom_categories: customCats,
       enabled_categories: enabledCats,
       default_category_mode: defaultMode,
       default_category: defaultCat,
@@ -323,6 +345,46 @@ export function SettingsModal({
                 />
               </div>
 
+              <div>
+                <label htmlFor="prof-currency" className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isEn ? 'Currency Code' : 'Kode Mata Uang'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="prof-currency"
+                    value={
+                      CURRENCY_OPTIONS.some((c) => c.code === currencyCode)
+                        ? currencyCode
+                        : '__CUSTOM__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== '__CUSTOM__') setCurrencyCode(e.target.value);
+                    }}
+                    className="flex-1 h-10 px-3 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                  >
+                    {CURRENCY_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {isEn ? opt.enLabel : opt.idLabel}
+                      </option>
+                    ))}
+                    {!CURRENCY_OPTIONS.some((c) => c.code === currencyCode) ? (
+                      <option value="__CUSTOM__">{currencyCode}</option>
+                    ) : null}
+                  </select>
+                  <input
+                    type="text"
+                    maxLength={3}
+                    value={currencyCode}
+                    onChange={(e) => {
+                      const next = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+                      if (next.length <= 3) setCurrencyCode(next || 'IDR');
+                    }}
+                    aria-label={isEn ? 'Custom ISO currency code' : 'Kode ISO mata uang'}
+                    className="w-20 h-10 px-2.5 text-sm font-mono font-bold uppercase text-center rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
               {/* Public URL Aliases */}
               <div className="pt-3 border-t border-slate-200 space-y-2.5">
                 <p className="text-xs font-bold text-slate-900">
@@ -465,11 +527,20 @@ export function SettingsModal({
             <CategoryPrefsEditor
               lang={lang}
               enabledCategories={enabledCats}
+              customCategories={customCats}
+              currencyCode={currencyCode}
               defaultMode={defaultMode}
               fixedCategory={defaultCat}
               lastUsedCategory={user.last_used_category}
               entries={entries}
               onChangeEnabled={setEnabledCats}
+              onChangeCustomCategories={(nextCustom, nextEnabled) => {
+                setCustomCats(nextCustom);
+                if (nextEnabled) setEnabledCats(nextEnabled);
+                const validIds = new Set(getAllOrderedCategories(nextCustom));
+                setHiddenCats((prev) => prev.filter((id) => validIds.has(id)));
+              }}
+              onChangeCurrencyCode={setCurrencyCode}
               onChangeMode={setDefaultMode}
               onChangeFixed={setDefaultCat}
             />
@@ -518,7 +589,9 @@ export function SettingsModal({
               <label className="flex items-start justify-between gap-4 py-2 cursor-pointer border-t border-slate-100">
                 <div>
                   <span className="block text-sm font-semibold text-slate-800">
-                    {isEn ? 'Hide Rupiah amounts on public view' : 'Sembunyikan nominal Rp di halaman publik'}
+                    {isEn
+                      ? `Hide amounts (${sanitizeCurrencyCode(currencyCode)}) on public view`
+                      : `Sembunyikan nominal (${sanitizeCurrencyCode(currencyCode)}) di halaman publik`}
                   </span>
                   <span className="block text-xs text-slate-500">
                     {isEn
@@ -592,10 +665,11 @@ export function SettingsModal({
                                 type="checkbox"
                                 checked={isHidden}
                                 onChange={() => {
+                                  const orderedAll = getAllOrderedCategories(customCats);
                                   setHiddenCats((prev) =>
                                     prev.includes(cat)
                                       ? prev.filter((c) => c !== cat)
-                                      : CAT_ORDER.filter((c) => prev.includes(c) || c === cat),
+                                      : orderedAll.filter((c) => prev.includes(c) || c === cat),
                                   );
                                 }}
                                 className="sr-only"
@@ -611,13 +685,63 @@ export function SettingsModal({
                                 {isHidden ? <EyeOff className="h-2.5 w-2.5 stroke-[2.6]" /> : null}
                               </span>
                               <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${meta.dot}`} />
-                              <span className="truncate">{catLabel(cat, lang)}</span>
+                              <span className="truncate">{catLabel(cat, lang, customCats)}</span>
                             </label>
                           );
                         })}
                       </div>
                     </div>
                   ))}
+
+                  {customCats.length > 0 ? (
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        {isEn ? 'Custom Categories' : 'Kategori Kustom'}
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {customCats.map((cc) => {
+                          const isHidden = hiddenCats.includes(cc.id);
+                          const meta = getCategoryMeta(cc.id, customCats);
+                          return (
+                            <label
+                              key={cc.id}
+                              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer select-none ${
+                                isHidden
+                                  ? 'bg-rose-50/70 border-rose-300 text-rose-900'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isHidden}
+                                onChange={() => {
+                                  const orderedAll = getAllOrderedCategories(customCats);
+                                  setHiddenCats((prev) =>
+                                    prev.includes(cc.id)
+                                      ? prev.filter((c) => c !== cc.id)
+                                      : orderedAll.filter((c) => prev.includes(c) || c === cc.id),
+                                  );
+                                }}
+                                className="sr-only"
+                              />
+                              <span
+                                aria-hidden="true"
+                                className={`h-4 w-4 rounded border inline-flex items-center justify-center shrink-0 transition-colors ${
+                                  isHidden
+                                    ? 'bg-rose-600 border-rose-600 text-white'
+                                    : 'bg-white border-slate-300'
+                                }`}
+                              >
+                                {isHidden ? <EyeOff className="h-2.5 w-2.5 stroke-[2.6]" /> : null}
+                              </span>
+                              <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${meta.dot}`} />
+                              <span className="truncate">{cc.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 <p className="text-[11.5px] text-slate-500">
@@ -627,7 +751,7 @@ export function SettingsModal({
                         ? `Hidden from public (${hiddenCats.length}): `
                         : `Disembunyikan dari publik (${hiddenCats.length}): `}
                       <strong className="font-semibold text-slate-700">
-                        {hiddenCats.map((c) => catLabel(c, lang)).join(', ')}
+                        {hiddenCats.map((c) => catLabel(c, lang, customCats)).join(', ')}
                       </strong>
                     </>
                   ) : isEn ? (
