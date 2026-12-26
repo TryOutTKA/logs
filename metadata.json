@@ -1,0 +1,8 @@
+{
+  "name": "logs.my.id",
+  "description": "REMIX Imported from GitHub: tkatkad/komen-mbaktutuk",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
