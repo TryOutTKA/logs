@@ -5,9 +5,29 @@ export type DiaryCategory =
   | 'uang_masuk'
   | 'menstrual'
   | 'pekerjaan'
-  | 'diary';
+  | 'diary'
+  | 'olahraga'
+  | 'tidur'
+  | 'kesehatan'
+  | 'ibadah'
+  | 'mood'
+  | 'belajar'
+  | 'transport'
+  | 'tagihan'
+  | 'tabungan'
+  | 'hobi'
+  | 'keluarga';
+
+export type DefaultCategoryMode = 'last_used' | 'most_used' | 'fixed';
 
 export type UiLang = 'id' | 'en';
+
+export interface CategoryPrefs {
+  enabled_categories: DiaryCategory[];
+  default_category_mode: DefaultCategoryMode;
+  default_category: DiaryCategory;
+  last_used_category: DiaryCategory | null;
+}
 
 export interface DiaryEntry {
   id: number | string;
@@ -27,6 +47,9 @@ export interface UserProfile {
   id: number;
   email: string;
   username: string;
+  phone: string;
+  alias_email_public: boolean;
+  alias_phone_public: boolean;
   display_name: string;
   bio: string;
   avatar_url: string;
@@ -35,6 +58,11 @@ export interface UserProfile {
   timeline_public: boolean;
   hide_amounts_public: boolean;
   hide_menstrual_public: boolean;
+  hidden_categories_public: DiaryCategory[];
+  enabled_categories: DiaryCategory[];
+  default_category_mode: DefaultCategoryMode;
+  default_category: DiaryCategory;
+  last_used_category: DiaryCategory | null;
   created_at: number;
 }
 
@@ -59,6 +87,8 @@ export interface PublicProfileResponse {
     timeline_public: boolean;
     hide_amounts_public: boolean;
     hide_menstrual_public: boolean;
+    hidden_categories_public?: DiaryCategory[];
+    aliases?: string[];
   };
   access: 'full' | 'calendar_only' | 'timeline_only' | 'private';
   month: string;
@@ -72,6 +102,7 @@ export interface PublicConfig {
   databaseId: string;
   googleClientId: string;
   turnstileSiteKey: string;
+  demoLoginEnabled?: boolean;
   antiSpam: {
     turnstile: boolean;
     rateLimit: boolean;

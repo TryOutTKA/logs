@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
     google_sub TEXT NOT NULL UNIQUE,
     email TEXT NOT NULL UNIQUE,
     username TEXT NOT NULL UNIQUE,
+    phone TEXT NOT NULL DEFAULT '',                 -- optional normalized digits (8-16), e.g. 08156677668
+    alias_email_public INTEGER NOT NULL DEFAULT 0,  -- 1=allow /@username_gmail.com alias
+    alias_phone_public INTEGER NOT NULL DEFAULT 0,  -- 1=allow /@08156677668 alias
     display_name TEXT NOT NULL DEFAULT '',
     bio TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
@@ -17,20 +20,27 @@ CREATE TABLE IF NOT EXISTS users (
     calendar_public INTEGER NOT NULL DEFAULT 0,     -- 0=private, 1=public
     timeline_public INTEGER NOT NULL DEFAULT 0,     -- 0=private, 1=public
     hide_amounts_public INTEGER NOT NULL DEFAULT 1, -- 1=strip Rp amounts on public view
-    hide_menstrual_public INTEGER NOT NULL DEFAULT 1, -- 1=hide menstrual entries on public view
+    hide_menstrual_public INTEGER NOT NULL DEFAULT 1, -- 1=hide menstrual entries on public view (synced)
+    hidden_categories_public TEXT NOT NULL DEFAULT '["menstrual"]', -- JSON array of categories hidden on public view
+    enabled_categories TEXT NOT NULL DEFAULT '["makan","minum","belanja","uang_masuk","menstrual","pekerjaan","diary"]',
+    default_category_mode TEXT NOT NULL DEFAULT 'last_used', -- 'last_used' | 'most_used' | 'fixed'
+    default_category TEXT NOT NULL DEFAULT 'diary',
+    last_used_category TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,                    -- unix epoch seconds
     updated_at INTEGER NOT NULL                     -- unix epoch seconds
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone != '';
 
--- 2. Daily log entries (7 diary categories)
+-- 2. Daily log entries (up to 18 selectable diary categories)
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     entry_date TEXT NOT NULL,                       -- YYYY-MM-DD
     entry_time TEXT NOT NULL,                       -- HH:mm (24h)
-    category TEXT NOT NULL DEFAULT 'diary',         -- makan | minum | belanja | uang_masuk | menstrual | pekerjaan | diary
+    category TEXT NOT NULL DEFAULT 'diary',         -- makan | minum | belanja | uang_masuk | menstrual | pekerjaan | diary | olahraga | tidur | kesehatan | ibadah | mood | belajar | transport | tagihan | tabungan | hobi | keluarga
     amount INTEGER NOT NULL DEFAULT 0,              -- Rupiah (non-negative integer)
     note TEXT NOT NULL,                             -- entry text (max 500 chars)
     is_public INTEGER NOT NULL DEFAULT 1,           -- per-entry override when user profile allows public view

@@ -3,8 +3,8 @@ import { Lock, Pencil, Share2, Trash2 } from 'lucide-react';
 import type { DiaryCategory, DiaryEntry, PublicDaySummary, UiLang } from '../types';
 import {
   CAT_META,
-  CAT_ORDER,
   catLabel,
+  DEFAULT_ENABLED_CATEGORIES,
   formatDayMonth,
   formatLongDate,
   formatRp,
@@ -21,10 +21,14 @@ interface DayDetailPanelProps {
   hideTimeline?: boolean;
   daySummary?: PublicDaySummary;
   hideAmounts?: boolean;
+  enabledCategories?: DiaryCategory[];
+  defaultCategory?: DiaryCategory;
+  defaultCategoryReason?: string;
   turnstileSiteKey?: string;
   submitting?: boolean;
   formNotice?: string;
   formError?: string;
+  onManageCategories?: () => void;
   onAddEntry?: (payload: {
     entry_date: string;
     entry_time: string;
@@ -59,18 +63,30 @@ export function DayDetailPanel({
   hideTimeline = false,
   daySummary,
   hideAmounts = false,
+  enabledCategories,
+  defaultCategory,
+  defaultCategoryReason,
   turnstileSiteKey = '',
   submitting = false,
   formNotice = '',
   formError = '',
+  onManageCategories,
   onAddEntry,
   onUpdateEntry,
   onDeleteEntry,
   onShareEntry,
   onShareDay,
 }: DayDetailPanelProps) {
+  const activeCategories = enabledCategories?.length
+    ? enabledCategories
+    : DEFAULT_ENABLED_CATEGORIES;
+  const resolvedInitialCat: DiaryCategory =
+    defaultCategory && activeCategories.includes(defaultCategory)
+      ? defaultCategory
+      : activeCategories[0];
+
   const [sortAsc, setSortAsc] = useState(true);
-  const [category, setCategory] = useState<DiaryCategory>('makan');
+  const [category, setCategory] = useState<DiaryCategory>(resolvedInitialCat);
   const [entryTime, setEntryTime] = useState(nowTimeHHMM);
   const [amountStr, setAmountStr] = useState('');
   const [note, setNote] = useState('');
@@ -85,6 +101,11 @@ export function DayDetailPanel({
     setEditingId(null);
     setEntryTime(nowTimeHHMM());
   }, [selectedDate]);
+
+  useEffect(() => {
+    if (editingId !== null) return;
+    setCategory(resolvedInitialCat);
+  }, [resolvedInitialCat, editingId]);
 
   useEffect(() => {
     if (readOnly || !turnstileSiteKey || !turnstileRef.current) return;
@@ -426,18 +447,32 @@ export function DayDetailPanel({
                 aria-hidden="true"
               />
 
-              <div className="grid grid-cols-2 sm:grid-cols-[1.15fr_0.9fr_1fr] gap-2 mb-2">
+              <div className="grid grid-cols-2 sm:grid-cols-[1.2fr_0.85fr_0.95fr] gap-2 mb-2">
                 <div>
-                  <label htmlFor="log-cat" className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {lang === 'en' ? 'Category' : 'Kategori'}
-                  </label>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label htmlFor="log-cat" className="text-[11px] font-semibold text-slate-600">
+                      {lang === 'en' ? 'Category' : 'Kategori'}
+                    </label>
+                    {onManageCategories ? (
+                      <button
+                        type="button"
+                        onClick={onManageCategories}
+                        className="text-[10.5px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        {lang === 'en' ? 'Edit' : 'Atur'}
+                      </button>
+                    ) : null}
+                  </div>
                   <select
                     id="log-cat"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as DiaryCategory)}
                     className="w-full h-9 px-2.5 text-[13px] rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
                   >
-                    {CAT_ORDER.map((c) => (
+                    {(activeCategories.includes(category)
+                      ? activeCategories
+                      : [category, ...activeCategories]
+                    ).map((c) => (
                       <option key={c} value={c}>
                         {catLabel(c, lang)}
                       </option>
@@ -475,6 +510,16 @@ export function DayDetailPanel({
                   />
                 </div>
               </div>
+
+              {editingId === null && defaultCategoryReason ? (
+                <p className="text-[11px] text-slate-500 mb-2">
+                  {lang === 'en' ? 'Default category:' : 'Default otomatis:'}{' '}
+                  <span className="font-semibold text-slate-700">
+                    {catLabel(resolvedInitialCat, lang)}
+                  </span>{' '}
+                  ({defaultCategoryReason})
+                </p>
+              ) : null}
 
               <div className="mb-2">
                 <label htmlFor="log-note" className="block text-[11px] font-semibold text-slate-600 mb-1">

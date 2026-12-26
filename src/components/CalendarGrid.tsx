@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import type { DiaryCategory, DiaryEntry, PublicDaySummary, UiLang } from '../types';
 import {
   CAT_META,
   CAT_ORDER,
   catLabel,
+  DEFAULT_ENABLED_CATEGORIES,
   formatLongDate,
   formatRpCompact,
   getMonthTitle,
@@ -19,14 +20,17 @@ interface CalendarGridProps {
   lang: UiLang;
   entries?: DiaryEntry[];
   summaries?: PublicDaySummary[];
+  enabledCategories?: DiaryCategory[];
   hideAmounts?: boolean;
   hideMenstrual?: boolean;
+  hiddenCategories?: DiaryCategory[];
   sourceNote?: string;
   onSelectDate: (dk: string) => void;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onToday: () => void;
   onFilterChange: (cat: 'all' | DiaryCategory) => void;
+  onManageCategories?: () => void;
 }
 
 export function CalendarGrid({
@@ -37,14 +41,17 @@ export function CalendarGrid({
   lang,
   entries = [],
   summaries,
+  enabledCategories,
   hideAmounts = false,
   hideMenstrual = false,
+  hiddenCategories,
   sourceNote,
   onSelectDate,
   onPrevMonth,
   onNextMonth,
   onToday,
   onFilterChange,
+  onManageCategories,
 }: CalendarGridProps) {
   const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
   const firstWeekday = new Date(year, monthIdx, 1).getDay();
@@ -52,7 +59,21 @@ export function CalendarGrid({
   const totalCells = leadBlanks + daysInMonth;
   const trailBlanks = (7 - (totalCells % 7)) % 7;
 
-  const visibleCats = hideMenstrual ? CAT_ORDER.filter((c) => c !== 'menstrual') : CAT_ORDER;
+  const presentCats = new Set<DiaryCategory>();
+  if (summaries) {
+    for (const s of summaries) {
+      for (const c of s.categories) presentCats.add(c);
+    }
+  } else {
+    for (const e of entries) presentCats.add(e.category);
+  }
+  const hiddenSet = new Set<DiaryCategory>(hiddenCategories || []);
+  if (hideMenstrual) hiddenSet.add('menstrual');
+
+  const baseCats = enabledCategories?.length ? enabledCategories : DEFAULT_ENABLED_CATEGORIES;
+  const baseSet = new Set(baseCats);
+  const combinedCats = CAT_ORDER.filter((c) => baseSet.has(c) || presentCats.has(c));
+  const visibleCats = hiddenSet.size > 0 ? combinedCats.filter((c) => !hiddenSet.has(c)) : combinedCats;
 
   const summaryMap = new Map<string, PublicDaySummary>();
   if (summaries) {
@@ -61,7 +82,7 @@ export function CalendarGrid({
     }
   } else {
     for (const it of entries) {
-      if (hideMenstrual && it.category === 'menstrual') continue;
+      if (hiddenSet.has(it.category)) continue;
       if (filterCat !== 'all' && it.category !== filterCat) continue;
       let agg = summaryMap.get(it.entry_date);
       if (!agg) {
@@ -177,6 +198,16 @@ export function CalendarGrid({
               </button>
             );
           })}
+          {onManageCategories ? (
+            <button
+              type="button"
+              onClick={onManageCategories}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              {lang === 'en' ? 'Categories' : 'Atur'}
+            </button>
+          ) : null}
         </div>
       </div>
 

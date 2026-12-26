@@ -1,23 +1,39 @@
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, Trash2, X } from 'lucide-react';
-import type { UiLang, UserProfile } from '../types';
+import { Check, Copy, Download, ExternalLink, EyeOff, Trash2, X } from 'lucide-react';
+import type { DefaultCategoryMode, DiaryCategory, DiaryEntry, UiLang, UserProfile } from '../types';
+import {
+  CAT_GROUPS,
+  CAT_META,
+  CAT_ORDER,
+  catLabel,
+  DEFAULT_ENABLED_CATEGORIES,
+  emailToAlias,
+  normalizePhoneAlias,
+} from '../utils/diaryHelpers';
+import { CategoryPrefsEditor } from './CategoryPrefsEditor';
+
+export type SettingsTab = 'profile' | 'categories' | 'privacy';
 
 interface SettingsModalProps {
   open: boolean;
+  initialTab?: SettingsTab;
   lang: UiLang;
   user: UserProfile;
+  entries: DiaryEntry[];
   authToken: string;
   isDemoMode?: boolean;
   onClose: () => void;
   onSave: (patch: Partial<UserProfile>) => Promise<{ ok: boolean; error?: string }>;
   onDeleteAccount?: () => Promise<void>;
-  onOpenPublicProfile: (username: string) => void;
+  onOpenPublicProfile: (identifier: string) => void;
 }
 
 export function SettingsModal({
   open,
+  initialTab = 'profile',
   lang,
   user,
+  entries,
   authToken,
   isDemoMode = false,
   onClose,
@@ -25,31 +41,66 @@ export function SettingsModal({
   onDeleteAccount,
   onOpenPublicProfile,
 }: SettingsModalProps) {
+  const isEn = lang === 'en';
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [username, setUsername] = useState(user.username);
+  const [phone, setPhone] = useState(user.phone || '');
+  const [aliasEmailPublic, setAliasEmailPublic] = useState(Boolean(user.alias_email_public));
+  const [aliasPhonePublic, setAliasPhonePublic] = useState(Boolean(user.alias_phone_public));
   const [displayName, setDisplayName] = useState(user.display_name);
   const [bio, setBio] = useState(user.bio);
   const [calendarPublic, setCalendarPublic] = useState(user.calendar_public);
   const [timelinePublic, setTimelinePublic] = useState(user.timeline_public);
   const [hideAmounts, setHideAmounts] = useState(user.hide_amounts_public);
-  const [hideMenstrual, setHideMenstrual] = useState(user.hide_menstrual_public);
+  const [hiddenCats, setHiddenCats] = useState<DiaryCategory[]>(
+    Array.isArray(user.hidden_categories_public)
+      ? user.hidden_categories_public
+      : user.hide_menstrual_public
+        ? ['menstrual']
+        : [],
+  );
+  const [enabledCats, setEnabledCats] = useState<DiaryCategory[]>(
+    user.enabled_categories?.length ? user.enabled_categories : [...DEFAULT_ENABLED_CATEGORIES],
+  );
+  const [defaultMode, setDefaultMode] = useState<DefaultCategoryMode>(
+    user.default_category_mode || 'last_used',
+  );
+  const [defaultCat, setDefaultCat] = useState<DiaryCategory>(user.default_category || 'diary');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [copiedAlias, setCopiedAlias] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setTab(initialTab);
     setUsername(user.username);
+    setPhone(user.phone || '');
+    setAliasEmailPublic(Boolean(user.alias_email_public));
+    setAliasPhonePublic(Boolean(user.alias_phone_public));
     setDisplayName(user.display_name);
     setBio(user.bio);
     setCalendarPublic(user.calendar_public);
     setTimelinePublic(user.timeline_public);
     setHideAmounts(user.hide_amounts_public);
-    setHideMenstrual(user.hide_menstrual_public);
+    setHiddenCats(
+      Array.isArray(user.hidden_categories_public)
+        ? user.hidden_categories_public
+        : user.hide_menstrual_public
+          ? ['menstrual']
+          : [],
+    );
+    setEnabledCats(
+      user.enabled_categories?.length ? user.enabled_categories : [...DEFAULT_ENABLED_CATEGORIES],
+    );
+    setDefaultMode(user.default_category_mode || 'last_used');
+    setDefaultCat(user.default_category || 'diary');
     setMsg('');
     setErr('');
+    setCopiedAlias('');
     setConfirmDelete(false);
-  }, [open, user]);
+  }, [open, initialTab, user]);
 
   useEffect(() => {
     if (!open) return;
@@ -62,6 +113,21 @@ export function SettingsModal({
 
   if (!open) return null;
 
+  const emailAlias = emailToAlias(user.email);
+  const normalizedPhone = normalizePhoneAlias(phone);
+  const canEnablePhoneAlias = normalizedPhone.length >= 8 && normalizedPhone.length <= 16;
+
+  const copyAliasUrl = async (alias: string) => {
+    const fullUrl = `https://logs.my.id/@${alias}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedAlias(alias);
+      setTimeout(() => setCopiedAlias((c) => (c === alias ? '' : c)), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -69,18 +135,25 @@ export function SettingsModal({
     setErr('');
     const result = await onSave({
       username: username.trim().toLowerCase(),
+      phone: normalizedPhone,
+      alias_email_public: aliasEmailPublic,
+      alias_phone_public: canEnablePhoneAlias ? aliasPhonePublic : false,
       display_name: displayName.trim(),
       bio: bio.trim(),
       calendar_public: calendarPublic,
       timeline_public: timelinePublic,
       hide_amounts_public: hideAmounts,
-      hide_menstrual_public: hideMenstrual,
+      hide_menstrual_public: hiddenCats.includes('menstrual'),
+      hidden_categories_public: hiddenCats,
+      enabled_categories: enabledCats,
+      default_category_mode: defaultMode,
+      default_category: defaultCat,
     });
     setSaving(false);
     if (result.ok) {
-      setMsg(lang === 'en' ? 'Settings saved.' : 'Pengaturan berhasil disimpan.');
+      setMsg(isEn ? 'Settings saved.' : 'Pengaturan berhasil disimpan.');
     } else {
-      setErr(result.error || (lang === 'en' ? 'Failed to save.' : 'Gagal menyimpan pengaturan.'));
+      setErr(result.error || (isEn ? 'Failed to save.' : 'Gagal menyimpan pengaturan.'));
     }
   };
 
@@ -103,18 +176,18 @@ export function SettingsModal({
 
   const visibilityLabel =
     calendarPublic && timelinePublic
-      ? lang === 'en'
+      ? isEn
         ? 'Calendar & timeline visible publicly'
         : 'Kalender & timeline dapat dibuka umum'
       : calendarPublic
-        ? lang === 'en'
+        ? isEn
           ? 'Calendar summary public only (notes stay private)'
           : 'Hanya ringkasan kalender yang publik (isi catatan tetap privat)'
         : timelinePublic
-          ? lang === 'en'
+          ? isEn
             ? 'Timeline notes public only (calendar grid hidden)'
             : 'Hanya timeline yang publik (grid kalender disembunyikan)'
-          : lang === 'en'
+          : isEn
             ? 'Fully private (only you can read)'
             : 'Sepenuhnya privat (hanya Anda yang bisa membuka)';
 
@@ -128,186 +201,508 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-[540px] bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
+      <div className="w-full sm:max-w-[600px] bg-white border border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-3 mb-4">
-          <div>
+          <div className="min-w-0">
             <h2 id="settings-title" className="text-lg font-bold text-slate-900">
-              {lang === 'en' ? 'Profile & Privacy Settings' : 'Profil & Pengaturan Privasi'}
+              {isEn ? 'Settings & Preferences' : 'Pengaturan Akun & Kategori'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {user.email}
-            </p>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">{user.email}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label={lang === 'en' ? 'Close' : 'Tutup'}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+            aria-label={isEn ? 'Close' : 'Tutup'}
+            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="prof-name" className="block text-xs font-semibold text-slate-700 mb-1">
-                {lang === 'en' ? 'Display Name' : 'Nama Tampilan'}
-              </label>
-              <input
-                id="prof-name"
-                type="text"
-                maxLength={60}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
-              />
-            </div>
+        {/* Modal Tabs */}
+        <div
+          className="flex items-center gap-1 border-b border-slate-200 mb-4 overflow-x-auto no-scrollbar"
+          role="tablist"
+        >
+          {(
+            [
+              { id: 'profile', label: isEn ? 'Profile & Aliases' : 'Profil & Alias' },
+              { id: 'categories', label: isEn ? 'Categories & Default' : 'Kategori & Default' },
+              { id: 'privacy', label: isEn ? 'Public Privacy' : 'Privasi Publik' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-2 text-xs font-bold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                tab === t.id
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-            <div>
-              <label htmlFor="prof-username" className="block text-xs font-semibold text-slate-700 mb-1">
-                {lang === 'en' ? 'Public Handle' : 'Username Publik'}
-              </label>
-              <div className="flex items-center h-10 rounded-lg border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-emerald-600/30 focus-within:border-emerald-600 overflow-hidden">
-                <span className="pl-3 pr-1 text-xs font-mono text-slate-500 shrink-0">@</span>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {tab === 'profile' ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="prof-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                    {isEn ? 'Display Name' : 'Nama Tampilan'}
+                  </label>
+                  <input
+                    id="prof-name"
+                    type="text"
+                    maxLength={60}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="prof-username" className="block text-xs font-semibold text-slate-700 mb-1">
+                    {isEn ? 'Primary Handle' : 'Username Utama'}
+                  </label>
+                  <div className="flex items-center h-10 rounded-lg border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-emerald-600/30 focus-within:border-emerald-600 overflow-hidden">
+                    <span className="pl-3 pr-1 text-xs font-mono text-slate-500 shrink-0">@</span>
+                    <input
+                      id="prof-username"
+                      type="text"
+                      maxLength={28}
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      className="w-full h-full pr-3 text-sm font-mono text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="prof-phone" className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isEn ? 'Phone Number for Alias (optional)' : 'Nomor HP untuk Alias (opsional)'}
+                </label>
                 <input
-                  id="prof-username"
+                  id="prof-phone"
+                  type="tel"
+                  maxLength={20}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value.replace(/[^0-9+\-\s]/g, ''))}
+                  placeholder="08156677668"
+                  className="w-full h-10 px-3 text-sm font-mono rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {isEn
+                    ? 'Digits only (8–16). Used only if you enable the phone alias below.'
+                    : '8–16 digit angka. Hanya aktif sebagai tautan publik jika Anda centang di bawah.'}
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="prof-bio" className="block text-xs font-semibold text-slate-700 mb-1">
+                  {isEn ? 'Short Bio (optional)' : 'Bio Singkat (opsional)'}
+                </label>
+                <input
+                  id="prof-bio"
                   type="text"
-                  maxLength={28}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                  className="w-full h-full pr-3 text-sm font-mono text-slate-900 focus:outline-none"
+                  maxLength={180}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder={
+                    isEn
+                      ? 'Daily notes, meals, work, and small reflections.'
+                      : 'Catatan harian makan, kerja, keuangan, dan refleksi singkat.'
+                  }
+                  className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
                 />
               </div>
-            </div>
-          </div>
 
-          <div>
-            <label htmlFor="prof-bio" className="block text-xs font-semibold text-slate-700 mb-1">
-              {lang === 'en' ? 'Short Bio (optional)' : 'Bio Singkat (opsional)'}
-            </label>
-            <input
-              id="prof-bio"
-              type="text"
-              maxLength={180}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder={
-                lang === 'en'
-                  ? 'Daily notes, meals, work, and small reflections.'
-                  : 'Catatan harian makan, kerja, keuangan, dan refleksi singkat.'
-              }
-              className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+              {/* Public URL Aliases */}
+              <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                <p className="text-xs font-bold text-slate-900">
+                  {isEn ? 'Public Log URLs & Aliases' : 'Tautan Public Logs & Alias'}
+                </p>
+
+                {/* Primary username URL */}
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] font-semibold text-slate-500">
+                      {isEn ? 'Primary URL' : 'URL Utama'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPublicProfile(user.username);
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-emerald-700 hover:underline truncate cursor-pointer"
+                    >
+                      logs.my.id/@{username || user.username}
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyAliasUrl(username || user.username)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                  >
+                    {copiedAlias === (username || user.username) ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedAlias === (username || user.username)
+                      ? isEn
+                        ? 'Copied'
+                        : 'Disalin'
+                      : isEn
+                        ? 'Copy'
+                        : 'Salin'}
+                  </button>
+                </div>
+
+                {/* Email alias URL */}
+                <div className="p-2.5 rounded-lg border border-slate-200 bg-white space-y-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={aliasEmailPublic}
+                      onChange={(e) => setAliasEmailPublic(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-slate-800">
+                        {isEn ? 'Enable email alias' : 'Aktifkan alias email'}
+                      </span>
+                      <span className="block text-xs font-mono text-slate-600 truncate">
+                        logs.my.id/@{emailAlias}
+                      </span>
+                    </div>
+                  </label>
+                  {aliasEmailPublic ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => copyAliasUrl(emailAlias)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        {copiedAlias === emailAlias ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedAlias === emailAlias
+                          ? isEn
+                            ? 'Copied'
+                            : 'Disalin'
+                          : isEn
+                            ? 'Copy URL'
+                            : 'Salin URL'}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Phone alias URL */}
+                <div className="p-2.5 rounded-lg border border-slate-200 bg-white space-y-2">
+                  <label
+                    className={`flex items-start gap-2.5 ${
+                      canEnablePhoneAlias ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canEnablePhoneAlias}
+                      checked={canEnablePhoneAlias && aliasPhonePublic}
+                      onChange={(e) => setAliasPhonePublic(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-slate-800">
+                        {isEn ? 'Enable phone number alias' : 'Aktifkan alias nomor HP'}
+                      </span>
+                      <span className="block text-xs font-mono text-slate-600 truncate">
+                        {canEnablePhoneAlias
+                          ? `logs.my.id/@${normalizedPhone}`
+                          : isEn
+                            ? 'Enter a valid phone number above first (e.g. 08156677668)'
+                            : 'Isi nomor HP valid di atas terlebih dulu (contoh: 08156677668)'}
+                      </span>
+                    </div>
+                  </label>
+                  {canEnablePhoneAlias && aliasPhonePublic ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => copyAliasUrl(normalizedPhone)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        {copiedAlias === normalizedPhone ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedAlias === normalizedPhone
+                          ? isEn
+                            ? 'Copied'
+                            : 'Disalin'
+                          : isEn
+                            ? 'Copy URL'
+                            : 'Salin URL'}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : tab === 'categories' ? (
+            <CategoryPrefsEditor
+              lang={lang}
+              enabledCategories={enabledCats}
+              defaultMode={defaultMode}
+              fixedCategory={defaultCat}
+              lastUsedCategory={user.last_used_category}
+              entries={entries}
+              onChangeEnabled={setEnabledCats}
+              onChangeMode={setDefaultMode}
+              onChangeFixed={setDefaultCat}
             />
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500">{visibilityLabel}</p>
 
-          {/* Privacy Controls */}
-          <div className="pt-3 border-t border-slate-200 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <p className="text-xs font-bold text-slate-900">
-                {lang === 'en' ? 'Public Access Controls' : 'Kontrol Akses Publik'}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenPublicProfile(user.username);
-                }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
-              >
-                logs.my.id/@{user.username}
-                <ExternalLink className="h-3 w-3" />
-              </button>
+              <label className="flex items-start justify-between gap-4 py-2 cursor-pointer">
+                <div>
+                  <span className="block text-sm font-semibold text-slate-800">
+                    {isEn ? 'Public Calendar (31-day grid)' : 'Kalender Publik (Grid 31 Hari)'}
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    {isEn
+                      ? 'Allow visitors to view your monthly calendar dots and daily log count.'
+                      : 'Izinkan pengunjung melihat titik kategori dan jumlah catatan per tanggal.'}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={calendarPublic}
+                  onChange={(e) => setCalendarPublic(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 py-2 cursor-pointer border-t border-slate-100">
+                <div>
+                  <span className="block text-sm font-semibold text-slate-800">
+                    {isEn ? 'Public Timeline (HH:mm notes)' : 'Timeline Publik (Catatan Jam:Menit)'}
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    {isEn
+                      ? 'Allow visitors to read entries not marked as private.'
+                      : 'Izinkan pengunjung membaca catatan yang tidak ditandai privat.'}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={timelinePublic}
+                  onChange={(e) => setTimelinePublic(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 py-2 cursor-pointer border-t border-slate-100">
+                <div>
+                  <span className="block text-sm font-semibold text-slate-800">
+                    {isEn ? 'Hide Rupiah amounts on public view' : 'Sembunyikan nominal Rp di halaman publik'}
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    {isEn
+                      ? 'Server strips all financial numbers before sending data to visitors.'
+                      : 'Server menghapus angka nominal sebelum dikirim ke pengunjung.'}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hideAmounts}
+                  onChange={(e) => setHideAmounts(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
+                />
+              </label>
+
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-800">
+                      {isEn
+                        ? 'Hide specific categories on public view'
+                        : 'Sembunyikan kategori tertentu di halaman publik'}
+                    </span>
+                    <span className="block text-xs text-slate-500 mt-0.5">
+                      {isEn
+                        ? 'Checked categories (e.g. Menstrual or Bills) stay visible only inside your signed-in account.'
+                        : 'Kategori yang dicentang (mis. Menstrual atau Tagihan) tetap hanya terlihat di dalam akun Anda.'}
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center gap-2 text-xs shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setHiddenCats(['menstrual'])}
+                      className="font-semibold text-slate-600 hover:text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      {isEn ? 'Menstrual only' : 'Hanya Menstrual'}
+                    </button>
+                    <span className="text-slate-300" aria-hidden="true">
+                      |
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setHiddenCats([])}
+                      className="font-semibold text-slate-600 hover:text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      {isEn ? 'Show all' : 'Tampilkan semua'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {CAT_GROUPS.map((group) => (
+                    <div key={group.id}>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        {isEn ? group.enLabel : group.idLabel}
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {group.categories.map((cat) => {
+                          const isHidden = hiddenCats.includes(cat);
+                          const meta = CAT_META[cat];
+                          return (
+                            <label
+                              key={cat}
+                              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer select-none ${
+                                isHidden
+                                  ? 'bg-rose-50/70 border-rose-300 text-rose-900'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isHidden}
+                                onChange={() => {
+                                  setHiddenCats((prev) =>
+                                    prev.includes(cat)
+                                      ? prev.filter((c) => c !== cat)
+                                      : CAT_ORDER.filter((c) => prev.includes(c) || c === cat),
+                                  );
+                                }}
+                                className="sr-only"
+                              />
+                              <span
+                                aria-hidden="true"
+                                className={`h-4 w-4 rounded border inline-flex items-center justify-center shrink-0 transition-colors ${
+                                  isHidden
+                                    ? 'bg-rose-600 border-rose-600 text-white'
+                                    : 'bg-white border-slate-300'
+                                }`}
+                              >
+                                {isHidden ? <EyeOff className="h-2.5 w-2.5 stroke-[2.6]" /> : null}
+                              </span>
+                              <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${meta.dot}`} />
+                              <span className="truncate">{catLabel(cat, lang)}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="text-[11.5px] text-slate-500">
+                  {hiddenCats.length > 0 ? (
+                    <>
+                      {isEn
+                        ? `Hidden from public (${hiddenCats.length}): `
+                        : `Disembunyikan dari publik (${hiddenCats.length}): `}
+                      <strong className="font-semibold text-slate-700">
+                        {hiddenCats.map((c) => catLabel(c, lang)).join(', ')}
+                      </strong>
+                    </>
+                  ) : isEn ? (
+                    'All categories can appear on your public page (unless marked private per entry).'
+                  ) : (
+                    'Semua kategori dapat tampil di halaman publik (kecuali catatan yang ditandai privat satu per satu).'
+                  )}
+                </p>
+              </div>
+
+              {!isDemoMode ? (
+                <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExport('json')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExport('csv')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      CSV
+                    </button>
+                  </div>
+
+                  {onDeleteAccount ? (
+                    confirmDelete ? (
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={onDeleteAccount}
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                        >
+                          {isEn ? 'Confirm Delete' : 'Ya, Hapus Akun'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(false)}
+                          className="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          {isEn ? 'Cancel' : 'Batal'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg text-rose-700 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {isEn ? 'Delete Account' : 'Hapus Akun'}
+                      </button>
+                    )
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-            <p className="text-xs text-slate-500">{visibilityLabel}</p>
-
-            <label className="flex items-start justify-between gap-4 py-2 cursor-pointer">
-              <div>
-                <span className="block text-sm font-semibold text-slate-800">
-                  {lang === 'en' ? 'Public Calendar (31-day grid)' : 'Kalender Publik (Grid 31 Hari)'}
-                </span>
-                <span className="block text-xs text-slate-500">
-                  {lang === 'en'
-                    ? 'Allow visitors to view your monthly calendar dots and daily log count.'
-                    : 'Izinkan pengunjung melihat titik kategori dan jumlah catatan per tanggal.'}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                checked={calendarPublic}
-                onChange={(e) => setCalendarPublic(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
-              />
-            </label>
-
-            <label className="flex items-start justify-between gap-4 py-2 cursor-pointer border-t border-slate-100">
-              <div>
-                <span className="block text-sm font-semibold text-slate-800">
-                  {lang === 'en' ? 'Public Timeline (HH:mm notes)' : 'Timeline Publik (Catatan Jam:Menit)'}
-                </span>
-                <span className="block text-xs text-slate-500">
-                  {lang === 'en'
-                    ? 'Allow visitors to read entries not marked as private.'
-                    : 'Izinkan pengunjung membaca catatan yang tidak ditandai privat.'}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                checked={timelinePublic}
-                onChange={(e) => setTimelinePublic(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
-              />
-            </label>
-
-            <label className="flex items-start justify-between gap-4 py-2 cursor-pointer border-t border-slate-100">
-              <div>
-                <span className="block text-sm font-semibold text-slate-800">
-                  {lang === 'en' ? 'Hide Rupiah amounts on public view' : 'Sembunyikan nominal Rp di halaman publik'}
-                </span>
-                <span className="block text-xs text-slate-500">
-                  {lang === 'en'
-                    ? 'Server strips all financial numbers before sending data to visitors.'
-                    : 'Server menghapus angka nominal sebelum dikirim ke pengunjung.'}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                checked={hideAmounts}
-                onChange={(e) => setHideAmounts(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
-              />
-            </label>
-
-            <label className="flex items-start justify-between gap-4 py-2 cursor-pointer border-t border-slate-100">
-              <div>
-                <span className="block text-sm font-semibold text-slate-800">
-                  {lang === 'en' ? 'Hide Menstrual logs on public view' : 'Sembunyikan kategori Menstrual di halaman publik'}
-                </span>
-                <span className="block text-xs text-slate-500">
-                  {lang === 'en'
-                    ? 'Cycle notes stay visible only inside your signed-in account.'
-                    : 'Catatan siklus tetap hanya terlihat di dalam akun Anda.'}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                checked={hideMenstrual}
-                onChange={(e) => setHideMenstrual(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 shrink-0"
-              />
-            </label>
-          </div>
+          )}
 
           {err ? <p className="text-xs font-medium text-rose-700">{err}</p> : null}
           {msg ? <p className="text-xs font-medium text-emerald-700">{msg}</p> : null}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
               className="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              {lang === 'en' ? 'Close' : 'Tutup'}
+              {isEn ? 'Close' : 'Tutup'}
             </button>
             <button
               type="submit"
@@ -315,69 +710,15 @@ export function SettingsModal({
               className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
             >
               {saving
-                ? lang === 'en'
+                ? isEn
                   ? 'Saving...'
                   : 'Menyimpan...'
-                : lang === 'en'
+                : isEn
                   ? 'Save Settings'
                   : 'Simpan Pengaturan'}
             </button>
           </div>
         </form>
-
-        {/* Export & Delete Account */}
-        {!isDemoMode ? (
-          <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleExport('json')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExport('csv')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                CSV
-              </button>
-            </div>
-
-            {onDeleteAccount ? (
-              confirmDelete ? (
-                <div className="inline-flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onDeleteAccount}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-                  >
-                    {lang === 'en' ? 'Confirm Delete' : 'Ya, Hapus Akun'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-                  >
-                    {lang === 'en' ? 'Cancel' : 'Batal'}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg text-rose-700 hover:bg-rose-50 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {lang === 'en' ? 'Delete Account' : 'Hapus Akun'}
-                </button>
-              )
-            ) : null}
-          </div>
-        ) : null}
       </div>
     </div>
   );

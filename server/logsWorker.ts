@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS users (
     google_sub TEXT NOT NULL UNIQUE,
     email TEXT NOT NULL UNIQUE,
     username TEXT NOT NULL UNIQUE,
+    phone TEXT NOT NULL DEFAULT '',
+    alias_email_public INTEGER NOT NULL DEFAULT 0,
+    alias_phone_public INTEGER NOT NULL DEFAULT 0,
     display_name TEXT NOT NULL DEFAULT '',
     bio TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
@@ -35,11 +38,18 @@ CREATE TABLE IF NOT EXISTS users (
     timeline_public INTEGER NOT NULL DEFAULT 0,
     hide_amounts_public INTEGER NOT NULL DEFAULT 1,
     hide_menstrual_public INTEGER NOT NULL DEFAULT 1,
+    hidden_categories_public TEXT NOT NULL DEFAULT '["menstrual"]',
+    enabled_categories TEXT NOT NULL DEFAULT '["makan","minum","belanja","uang_masuk","menstrual","pekerjaan","diary"]',
+    default_category_mode TEXT NOT NULL DEFAULT 'last_used',
+    default_category TEXT NOT NULL DEFAULT 'diary',
+    last_used_category TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone != '';
 
 CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +102,16 @@ export function getLogsWorkerSource(): string {
 // Auth: Google Identity Services (ID token verified server-side)
 // Anti-Spam: Cloudflare Turnstile + HMAC-hashed IP-prefix rate limits + Honeypot + Link guard
 
+const DEFAULT_ENABLED_CATEGORIES = [
+  "makan",
+  "minum",
+  "belanja",
+  "uang_masuk",
+  "menstrual",
+  "pekerjaan",
+  "diary",
+];
+
 const ALLOWED_CATEGORIES = new Set([
   "makan",
   "minum",
@@ -100,7 +120,20 @@ const ALLOWED_CATEGORIES = new Set([
   "menstrual",
   "pekerjaan",
   "diary",
+  "olahraga",
+  "tidur",
+  "kesehatan",
+  "ibadah",
+  "mood",
+  "belajar",
+  "transport",
+  "tagihan",
+  "tabungan",
+  "hobi",
+  "keluarga",
 ]);
+
+const ALLOWED_DEFAULT_MODES = new Set(["last_used", "most_used", "fixed"]);
 
 const RESERVED_USERNAMES = new Set([
   "admin",
@@ -123,6 +156,13 @@ const RESERVED_USERNAMES = new Set([
   "signup",
   "support",
   "terms",
+  "tentang",
+  "kontak",
+  "privasi",
+  "ketentuan",
+  "disclaimer",
+  "sitemap",
+  "robots",
 ]);
 
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
@@ -217,6 +257,9 @@ async function ensureSchema(env) {
       google_sub TEXT NOT NULL UNIQUE,
       email TEXT NOT NULL UNIQUE,
       username TEXT NOT NULL UNIQUE,
+      phone TEXT NOT NULL DEFAULT '',
+      alias_email_public INTEGER NOT NULL DEFAULT 0,
+      alias_phone_public INTEGER NOT NULL DEFAULT 0,
       display_name TEXT NOT NULL DEFAULT '',
       bio TEXT NOT NULL DEFAULT '',
       avatar_url TEXT NOT NULL DEFAULT '',
@@ -225,10 +268,16 @@ async function ensureSchema(env) {
       timeline_public INTEGER NOT NULL DEFAULT 0,
       hide_amounts_public INTEGER NOT NULL DEFAULT 1,
       hide_menstrual_public INTEGER NOT NULL DEFAULT 1,
+      hidden_categories_public TEXT NOT NULL DEFAULT '["menstrual"]',
+      enabled_categories TEXT NOT NULL DEFAULT '["makan","minum","belanja","uang_masuk","menstrual","pekerjaan","diary"]',
+      default_category_mode TEXT NOT NULL DEFAULT 'last_used',
+      default_category TEXT NOT NULL DEFAULT 'diary',
+      last_used_category TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )\`),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)"),
     env.DB.prepare(\`CREATE TABLE IF NOT EXISTS entries (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -262,6 +311,29 @@ async function ensureSchema(env) {
     )\`),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"),
   ]);
+  // Idempotent column migrations for existing logsmyid-db tables
+  const alters = [
+    "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN alias_email_public INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN alias_phone_public INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN hidden_categories_public TEXT NOT NULL DEFAULT '[\"menstrual\"]'",
+    "ALTER TABLE users ADD COLUMN enabled_categories TEXT NOT NULL DEFAULT '[\"makan\",\"minum\",\"belanja\",\"uang_masuk\",\"menstrual\",\"pekerjaan\",\"diary\"]'",
+    "ALTER TABLE users ADD COLUMN default_category_mode TEXT NOT NULL DEFAULT 'last_used'",
+    "ALTER TABLE users ADD COLUMN default_category TEXT NOT NULL DEFAULT 'diary'",
+    "ALTER TABLE users ADD COLUMN last_used_category TEXT NOT NULL DEFAULT ''",
+  ];
+  for (const sql of alters) {
+    try {
+      await env.DB.prepare(sql).run();
+    } catch (_e) {
+      // Column already exists
+    }
+  }
+  try {
+    await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone != ''").run();
+  } catch (_e) {
+    // Index already exists
+  }
   schemaBootstrapped = true;
 }
 
@@ -378,11 +450,99 @@ function hasSpamLinks(text) {
   return urls.length > 2;
 }
 
+function emailToAlias(email) {
+  return String(email || "")
+    .trim()
+    .toLowerCase()
+    .replace("@", "_")
+    .replace(/[^a-z0-9._-]/g, "")
+    .slice(0, 64);
+}
+
+function normalizePhoneDigits(raw) {
+  const digits = String(raw || "").replace(/\\D+/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("62") && digits.length >= 10) {
+    return ("0" + digits.slice(2)).slice(0, 16);
+  }
+  return digits.slice(0, 16);
+}
+
+function isValidPhoneAlias(raw) {
+  const digits = normalizePhoneDigits(raw);
+  return digits.length === 0 || (digits.length >= 8 && digits.length <= 16);
+}
+
+function sanitizePublicIdentifier(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(s)) return "";
+  if (s.includes("..") || s.endsWith(".")) return "";
+  return s;
+}
+
+function sanitizeEnabledCategories(input) {
+  let list = input;
+  if (typeof input === "string") {
+    try {
+      list = JSON.parse(input);
+    } catch (_e) {
+      return [...DEFAULT_ENABLED_CATEGORIES];
+    }
+  }
+  if (!Array.isArray(list)) return [...DEFAULT_ENABLED_CATEGORIES];
+  const out = [];
+  for (const raw of list) {
+    const c = String(raw || "").trim();
+    if (ALLOWED_CATEGORIES.has(c) && !out.includes(c)) out.push(c);
+  }
+  return out.length > 0 ? out : [...DEFAULT_ENABLED_CATEGORIES];
+}
+
+function sanitizeHiddenCategories(input, legacyHideMenstrual = true) {
+  let list = input;
+  if (typeof input === "string") {
+    try {
+      list = JSON.parse(input);
+    } catch (_e) {
+      return legacyHideMenstrual ? ["menstrual"] : [];
+    }
+  }
+  if (!Array.isArray(list)) return legacyHideMenstrual ? ["menstrual"] : [];
+  const out = [];
+  for (const raw of list) {
+    const c = String(raw || "").trim();
+    if (ALLOWED_CATEGORIES.has(c) && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+function buildPublicAliases(u) {
+  const list = [u.username];
+  if (u.alias_email_public && u.email) {
+    const ea = emailToAlias(u.email);
+    if (ea && !list.includes(ea)) list.push(ea);
+  }
+  if (u.alias_phone_public && u.phone && !list.includes(u.phone)) {
+    list.push(u.phone);
+  }
+  return list;
+}
+
 function mapUserRow(row) {
+  const mode = ALLOWED_DEFAULT_MODES.has(row.default_category_mode)
+    ? row.default_category_mode
+    : "last_used";
+  const defCat = ALLOWED_CATEGORIES.has(row.default_category) ? row.default_category : "diary";
+  const lastCat = row.last_used_category && ALLOWED_CATEGORIES.has(row.last_used_category)
+    ? row.last_used_category
+    : null;
   return {
     id: Number(row.id),
     email: String(row.email),
     username: String(row.username),
+    phone: String(row.phone || ""),
+    alias_email_public: Boolean(Number(row.alias_email_public)),
+    alias_phone_public: Boolean(Number(row.alias_phone_public)),
     display_name: String(row.display_name || ""),
     bio: String(row.bio || ""),
     avatar_url: String(row.avatar_url || ""),
@@ -390,7 +550,18 @@ function mapUserRow(row) {
     calendar_public: Boolean(Number(row.calendar_public)),
     timeline_public: Boolean(Number(row.timeline_public)),
     hide_amounts_public: Boolean(Number(row.hide_amounts_public)),
-    hide_menstrual_public: Boolean(Number(row.hide_menstrual_public)),
+    hide_menstrual_public: sanitizeHiddenCategories(
+      row.hidden_categories_public,
+      Boolean(Number(row.hide_menstrual_public))
+    ).includes("menstrual"),
+    hidden_categories_public: sanitizeHiddenCategories(
+      row.hidden_categories_public,
+      Boolean(Number(row.hide_menstrual_public))
+    ),
+    enabled_categories: sanitizeEnabledCategories(row.enabled_categories),
+    default_category_mode: mode,
+    default_category: defCat,
+    last_used_category: lastCat,
     created_at: Number(row.created_at),
   };
 }
@@ -554,6 +725,37 @@ export default {
         }
       }
 
+      let nextPhone = sess.user.phone;
+      if (typeof body.phone === "string") {
+        const cleanedPhone = normalizePhoneDigits(body.phone);
+        if (!isValidPhoneAlias(cleanedPhone)) {
+          return json({ error: "Nomor telepon harus terdiri dari 8–16 digit." }, 400);
+        }
+        if (cleanedPhone && cleanedPhone !== sess.user.phone) {
+          const takenPhone = await env.DB.prepare(
+            "SELECT id FROM users WHERE phone = ? AND id != ?"
+          ).bind(cleanedPhone, sess.user.id).first();
+          if (takenPhone) return json({ error: "Nomor telepon tersebut sudah digunakan akun lain." }, 409);
+        }
+        nextPhone = cleanedPhone;
+      }
+
+      const aliasEmailPublic = typeof body.alias_email_public === "boolean"
+        ? (body.alias_email_public ? 1 : 0)
+        : (sess.user.alias_email_public ? 1 : 0);
+      const aliasPhonePublic = nextPhone
+        ? (typeof body.alias_phone_public === "boolean" ? (body.alias_phone_public ? 1 : 0) : (sess.user.alias_phone_public ? 1 : 0))
+        : 0;
+      const enabledCats = Array.isArray(body.enabled_categories)
+        ? sanitizeEnabledCategories(body.enabled_categories)
+        : sess.user.enabled_categories;
+      const defaultMode = typeof body.default_category_mode === "string" && ALLOWED_DEFAULT_MODES.has(body.default_category_mode)
+        ? body.default_category_mode
+        : sess.user.default_category_mode;
+      const defaultCategory = typeof body.default_category === "string" && ALLOWED_CATEGORIES.has(body.default_category)
+        ? body.default_category
+        : sess.user.default_category;
+
       const displayName = typeof body.display_name === "string"
         ? body.display_name.trim().slice(0, 60)
         : sess.user.display_name;
@@ -564,16 +766,30 @@ export default {
       const calendarPublic = typeof body.calendar_public === "boolean" ? (body.calendar_public ? 1 : 0) : (sess.user.calendar_public ? 1 : 0);
       const timelinePublic = typeof body.timeline_public === "boolean" ? (body.timeline_public ? 1 : 0) : (sess.user.timeline_public ? 1 : 0);
       const hideAmounts = typeof body.hide_amounts_public === "boolean" ? (body.hide_amounts_public ? 1 : 0) : (sess.user.hide_amounts_public ? 1 : 0);
-      const hideMenstrual = typeof body.hide_menstrual_public === "boolean" ? (body.hide_menstrual_public ? 1 : 0) : (sess.user.hide_menstrual_public ? 1 : 0);
+      let hiddenCats = Array.isArray(body.hidden_categories_public)
+        ? sanitizeHiddenCategories(body.hidden_categories_public, true)
+        : sess.user.hidden_categories_public;
+      if (!Array.isArray(body.hidden_categories_public) && typeof body.hide_menstrual_public === "boolean") {
+        const set = new Set(hiddenCats);
+        if (body.hide_menstrual_public) set.add("menstrual");
+        else set.delete("menstrual");
+        hiddenCats = Array.from(set);
+      }
+      const hideMenstrual = hiddenCats.includes("menstrual") ? 1 : 0;
 
       await env.DB.prepare(
         \`UPDATE users
-         SET username = ?, display_name = ?, bio = ?, lang = ?,
+         SET username = ?, phone = ?, alias_email_public = ?, alias_phone_public = ?,
+             display_name = ?, bio = ?, lang = ?,
              calendar_public = ?, timeline_public = ?, hide_amounts_public = ?,
-             hide_menstrual_public = ?, updated_at = ?
+             hide_menstrual_public = ?, hidden_categories_public = ?, enabled_categories = ?,
+             default_category_mode = ?, default_category = ?, updated_at = ?
          WHERE id = ?\`
       ).bind(
         nextUsername,
+        nextPhone,
+        aliasEmailPublic,
+        aliasPhonePublic,
         displayName,
         bio,
         lang,
@@ -581,6 +797,10 @@ export default {
         timelinePublic,
         hideAmounts,
         hideMenstrual,
+        JSON.stringify(hiddenCats),
+        JSON.stringify(enabledCats),
+        defaultMode,
+        defaultCategory,
         nowSec(),
         sess.user.id
       ).run();
@@ -663,10 +883,14 @@ export default {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`
       ).bind(sess.user.id, entryDate, entryTime, category, amount, note, isPublic, netBytes, ts, ts).run();
 
+      await env.DB.prepare(
+        "UPDATE users SET last_used_category = ?, updated_at = ? WHERE id = ?"
+      ).bind(category, ts, sess.user.id).run();
+
       const inserted = await env.DB.prepare(
         "SELECT * FROM entries WHERE id = ? AND user_id = ?"
       ).bind(info.meta.last_row_id, sess.user.id).first();
-      return json({ entry: mapEntryRow(inserted, false) }, 201);
+      return json({ entry: mapEntryRow(inserted, false), last_used_category: category }, 201);
     }
 
     if (path === "/api/entries/export" && method === "GET") {
@@ -742,19 +966,32 @@ export default {
       return json({ entry: mapEntryRow(updated, false) });
     }
 
-    // 6. Public Profile Endpoint (strictly respects owner privacy toggles)
-    const pubMatch = path.match(/^\\/api\\/public\\/([a-z0-9_]{3,28})$/i);
+    // 6. Public Profile Endpoint (supports @username, opt-in @username_gmail.com, opt-in @08156677668)
+    const pubMatch = path.match(/^\\/api\\/public\\/([a-z0-9][a-z0-9._-]{2,63})$/i);
     if (pubMatch && method === "GET") {
-      const uname = sanitizeUsername(pubMatch[1]);
+      const identifier = sanitizePublicIdentifier(pubMatch[1]);
+      if (!identifier) return json({ error: "Pengguna tidak ditemukan." }, 404);
       const monthParam = String(url.searchParams.get("month") || "").trim();
       const now = new Date();
       const month = /^\\d{4}-\\d{2}$/.test(monthParam)
         ? monthParam
         : now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0");
 
-      const uRow = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(uname).first();
+      let uRow = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(identifier).first();
+      if (!uRow && /^\\d{8,16}$/.test(identifier)) {
+        const phoneNorm = normalizePhoneDigits(identifier);
+        uRow = await env.DB.prepare(
+          "SELECT * FROM users WHERE phone = ? AND alias_phone_public = 1"
+        ).bind(phoneNorm).first();
+      }
+      if (!uRow && identifier.includes("_")) {
+        uRow = await env.DB.prepare(
+          "SELECT * FROM users WHERE REPLACE(LOWER(email), '@', '_') = ? AND alias_email_public = 1"
+        ).bind(identifier).first();
+      }
       if (!uRow) return json({ error: "Pengguna tidak ditemukan." }, 404);
       const u = mapUserRow(uRow);
+      const hiddenSet = new Set(u.hidden_categories_public || []);
       const profilePublic = {
         username: u.username,
         display_name: u.display_name,
@@ -764,7 +1001,9 @@ export default {
         calendar_public: u.calendar_public,
         timeline_public: u.timeline_public,
         hide_amounts_public: u.hide_amounts_public,
-        hide_menstrual_public: u.hide_menstrual_public,
+        hide_menstrual_public: hiddenSet.has("menstrual"),
+        hidden_categories_public: u.hidden_categories_public || [],
+        aliases: buildPublicAliases(u),
       };
 
       if (!u.calendar_public && !u.timeline_public) {
@@ -775,7 +1014,7 @@ export default {
         "SELECT * FROM entries WHERE user_id = ? AND is_public = 1 AND entry_date LIKE ? ORDER BY entry_date ASC, entry_time ASC"
       ).bind(u.id, month + "-%").all();
       const filteredRows = (results || []).filter(
-        (r) => !(u.hide_menstrual_public && r.category === "menstrual")
+        (r) => !hiddenSet.has(String(r.category))
       );
 
       const byDay = new Map();
@@ -830,6 +1069,40 @@ export default {
         month,
         calendar_days: Array.from(byDay.values()),
         entries: mappedEntries,
+      });
+    }
+
+    // SEO & AdSense crawler routes tailored strictly to logs.my.id
+    if (path === "/robots.txt" && method === "GET") {
+      return new Response(
+        "User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://logs.my.id/sitemap.xml\\n",
+        { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } }
+      );
+    }
+
+    if (path === "/sitemap.xml" && method === "GET") {
+      const urls = [
+        ["https://logs.my.id/", "weekly", "1.0"],
+        ["https://logs.my.id/setup", "monthly", "0.6"],
+        ["https://logs.my.id/tentang", "monthly", "0.7"],
+        ["https://logs.my.id/kontak", "monthly", "0.6"],
+        ["https://logs.my.id/privasi", "monthly", "0.5"],
+        ["https://logs.my.id/ketentuan", "monthly", "0.5"],
+        ["https://logs.my.id/disclaimer", "monthly", "0.5"],
+      ];
+      const xml =
+        '<?xml version="1.0" encoding="UTF-8"?>\\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\\n' +
+        urls
+          .map(
+            ([loc, freq, prio]) =>
+              "  <url>\\n    <loc>" + loc + "</loc>\\n    <changefreq>" + freq + "</changefreq>\\n    <priority>" + prio + "</priority>\\n  </url>"
+          )
+          .join("\\n") +
+        "\\n</urlset>\\n";
+      return new Response(xml, {
+        status: 200,
+        headers: { "Content-Type": "application/xml; charset=utf-8" },
       });
     }
 

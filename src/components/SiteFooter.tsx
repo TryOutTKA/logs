@@ -1,249 +1,228 @@
-import type { FooterConfig, FooterCustomLink } from '../types';
+import type { MouseEvent } from 'react';
+import type { UiLang, UserProfile } from '../types';
+import { BrandLogo } from './BrandLogo';
 
 interface SiteFooterProps {
-  footerConfig: FooterConfig;
-  lang?: 'id' | 'en';
+  lang: UiLang;
+  user: UserProfile | null;
+  onNavigate: (path: string) => void;
+  onToggleLang: () => void;
+  onOpenSettings?: () => void;
 }
 
-function sanitizeUrl(raw: string): string {
-  const u = String(raw || '').trim();
-  if (!u) return '/';
-  if (u.startsWith('/') || u.startsWith('#') || /^https?:\/\//i.test(u) || /^mailto:/i.test(u)) {
-    return u;
-  }
-  return '/';
-}
-
-function saveUiLang(target: 'id' | 'en') {
-  try {
-    localStorage.setItem('komen_ui_lang', target);
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function CustomLinkItem({ link }: { link: FooterCustomLink }) {
-  const href = sanitizeUrl(link.url);
-  const external = Boolean(link.isExternal || /^https?:\/\//i.test(href));
-  const relParts: string[] = [];
-  if (external) relParts.push('noopener', 'noreferrer');
-  if (link.isNoindex) relParts.push('noindex', 'nofollow');
-  return (
-    <li>
-      <a
-        href={href}
-        target={external ? '_blank' : undefined}
-        rel={relParts.length > 0 ? relParts.join(' ') : undefined}
-        className="inline-flex min-h-[36px] items-center gap-1.5 py-1 text-slate-300 transition hover:text-blue-400 hover:underline sm:min-h-0 sm:py-0"
-      >
-        <span>{link.label}</span>
-        {external && (
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
-            &#8599;
-          </span>
-        )}
-      </a>
-    </li>
-  );
-}
-
-export function SiteFooter({ footerConfig, lang = 'id' }: SiteFooterProps) {
+export function SiteFooter({
+  lang,
+  user,
+  onNavigate,
+  onToggleLang,
+  onOpenSettings,
+}: SiteFooterProps) {
   const isEn = lang === 'en';
-  const customLinks = footerConfig.customLinks || [];
-  const col1Custom = customLinks.filter((l) => l.column === 1);
-  const col2Custom = customLinks.filter((l) => l.column === 2);
-  const col3Custom = customLinks.filter((l) => l.column === 3);
-  const customText = (footerConfig.customText || '').trim();
 
-  const getCodeHref = isEn ? '/demo-widget.html' : '/ambil-kode-widget.html';
-  const trendHref = isEn ? '/trending-topics-100-english' : '/trending-topics-100-indonesia';
-  const guidesHref = isEn ? '/comment-form' : '/form-komentar';
-  const communityHref = isEn ? '/community' : '/komunitas';
-  const crossLangHref = isEn ? '/ambil-kode-widget.html' : '/demo-widget.html';
-  const crossLangTarget: 'id' | 'en' = isEn ? 'id' : 'en';
-
-  const linkClass =
-    'inline-flex min-h-[36px] items-center py-1 text-slate-300 transition hover:text-blue-400 hover:underline sm:min-h-0 sm:py-0';
+  const handleLink = (path: string) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    onNavigate(path);
+  };
 
   return (
     <footer
       role="contentinfo"
-      className="mt-auto w-full border-t border-slate-800 bg-gradient-to-b from-[#0b1120] to-[#070b14] pt-10 pb-6 text-[15.5px] leading-[1.6] text-slate-400 sm:pt-[52px] sm:pb-7"
+      className="w-full mt-auto border-t border-slate-800 text-slate-400 text-[15px] leading-relaxed pt-12 pb-7"
+      style={{ background: 'linear-gradient(180deg, #0b1120 0%, #070b14 100%)' }}
     >
-      <div className="mx-auto w-[min(1320px,calc(100%-24px))] md:w-[min(1320px,calc(100%-clamp(52px,14vw,220px)))]">
-        <div className="mb-9 grid grid-cols-1 items-start gap-6 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-7 lg:grid-cols-[1.45fr_1fr_1fr_1fr] lg:gap-9">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-[1.45fr_1fr_1fr_1fr] gap-8 lg:gap-9 items-start mb-9">
           {/* Brand Column */}
-          <div className="flex min-w-0 flex-col gap-3 sm:col-span-3 lg:col-span-1">
-            <a
-              href="/"
-              className="inline-flex w-fit flex-col items-start gap-1 leading-none no-underline"
-              aria-label="KOMEN — komen.web.id"
-              style={{ fontFamily: '"Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}
-            >
-              <span className="relative inline-flex items-baseline pb-[5px] text-[27px] font-extrabold tracking-[0.09em] leading-none">
-                <span className="text-slate-50">KO</span>
-                <span className="text-blue-400">MEN</span>
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-[3px] rounded-full"
-                  style={{
-                    background: 'linear-gradient(90deg, #f8fafc 0%, #f8fafc 39%, #60a5fa 39%, #60a5fa 100%)',
-                  }}
-                />
-              </span>
-              <span className="text-[13.5px] font-bold tracking-[0.05em] text-slate-400 leading-[1.1]">
-                komen.web.id
-              </span>
-            </a>
-
-            <p className="mt-1 max-w-[340px] text-[15px] leading-[1.65] text-slate-400 sm:max-w-[560px] lg:max-w-[340px]">
+          <div className="flex flex-col gap-3 min-w-0 md:col-span-3 lg:col-span-1">
+            <BrandLogo variant="dark" size="footer" href="/" onNavigate={onNavigate} />
+            <p className="text-[14.5px] leading-[1.65] text-slate-400 max-w-[360px] lg:max-w-[340px] mt-1">
               {isEn
-                ? 'Free comment widget under 4 KB gzip, fast and privacy-first for websites and blogs. No reader accounts needed, spam-free moderation, and ad-free.'
-                : 'Widget komentar gratis di bawah 4 KB gzip, cepat, dan bebas iklan untuk blog serta website. Tanpa akun pembaca, bebas spam, dan privasi terjaga.'}
+                ? 'Personal 31-day calendar diary with hour-by-minute timelines and 7 everyday categories. Sign in with Google, spam-protected, and independent public or private controls.'
+                : 'Aplikasi pencatatan harian berbasis kalender 31 hari dengan timeline jam:menit dan 7 kategori aktivitas. Login akun Google, terlindungi anti-spam, serta kendali privasi publik atau privat.'}
             </p>
           </div>
 
-          {/* Column 1: Produk & Pasang / Product & Setup */}
-          <div className="flex min-w-0 flex-col gap-3">
-            <h3 className="mb-1 text-[13.5px] font-bold uppercase tracking-[0.08em] text-slate-50">
-              {isEn ? 'Product & Setup' : 'Produk & Pasang'}
+          {/* Column 1: Produk & Fitur */}
+          <div className="flex flex-col gap-3 min-w-0">
+            <h3 className="text-[13px] font-bold uppercase tracking-[0.08em] text-slate-50 mb-0.5">
+              {isEn ? 'Product & Features' : 'Produk & Fitur'}
             </h3>
-            <ul className="flex flex-col gap-1 sm:gap-2">
+            <ul className="space-y-2 text-[14.5px]">
               <li>
-                <a href="/#cara-pasang" className={linkClass}>
-                  {isEn ? 'Install Widget' : 'Pasang Widget'}
+                <a
+                  href="/"
+                  onClick={handleLink('/')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  {isEn ? 'Calendar Diary' : 'Kalender Diary'}
                 </a>
               </li>
               <li>
                 <a
-                  href={getCodeHref}
-                  onClick={() => saveUiLang(lang)}
-                  className={linkClass}
+                  href="/#live-demo"
+                  onClick={handleLink('/#live-demo')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
-                  {isEn ? 'Live Demo & Code' : 'Ambil Kode Widget'}
+                  {isEn ? 'Interactive Demo' : 'Demo Interaktif'}
                 </a>
               </li>
               <li>
-                <a href="/kelola" className={linkClass}>
-                  {isEn ? 'Owner Moderation' : 'Kelola Komentar'}
+                <a
+                  href="/#cara-mulai"
+                  onClick={handleLink('/#cara-mulai')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  {isEn ? 'How to Start' : 'Cara Mulai'}
                 </a>
               </li>
-              {col1Custom.map((l) => (
-                <CustomLinkItem key={l.id} link={l} />
-              ))}
+              <li>
+                <a
+                  href="/setup"
+                  onClick={handleLink('/setup')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  {isEn ? 'D1 Setup Guide' : 'Panduan Setup D1'}
+                </a>
+              </li>
             </ul>
           </div>
 
-          {/* Column 2: Bukti & Panduan / Proof & Guides */}
-          <div className="flex min-w-0 flex-col gap-3">
-            <h3 className="mb-1 text-[13.5px] font-bold uppercase tracking-[0.08em] text-slate-50">
-              {isEn ? 'Proof & Guides' : 'Bukti & Panduan'}
+          {/* Column 2: Akun & Privasi */}
+          <div className="flex flex-col gap-3 min-w-0">
+            <h3 className="text-[13px] font-bold uppercase tracking-[0.08em] text-slate-50 mb-0.5">
+              {isEn ? 'Account & Privacy' : 'Akun & Privasi'}
             </h3>
-            <ul className="flex flex-col gap-1 sm:gap-2">
-              <li>
-                <a href="/pengguna" className={linkClass}>
-                  {isEn ? 'User Sites Directory' : 'Situs Pengguna'}
-                </a>
-              </li>
-              <li>
-                <a href={trendHref} className={linkClass}>
-                  {isEn ? 'Trending Top 100' : 'Trending 100'}
-                </a>
-              </li>
+            <ul className="space-y-2 text-[14.5px]">
               <li>
                 <a
-                  href={guidesHref}
-                  onClick={() => saveUiLang(lang)}
-                  className={linkClass}
+                  href="/#gratis-privasi"
+                  onClick={handleLink('/#gratis-privasi')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
-                  {isEn ? 'Guides & Articles' : 'Panduan & Artikel'}
+                  {isEn ? 'Free & Privacy' : 'Gratis & Privasi'}
                 </a>
               </li>
+              {user ? (
+                <>
+                  <li>
+                    <a
+                      href={`/@${user.username}`}
+                      onClick={handleLink(`/@${user.username}`)}
+                      className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                    >
+                      {isEn ? 'My Public Page' : 'Halaman Publik Saya'}
+                    </a>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettings?.()}
+                      className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px] cursor-pointer"
+                    >
+                      {isEn ? 'Privacy Settings' : 'Pengaturan Privasi'}
+                    </button>
+                  </li>
+                </>
+              ) : (
+                <li>
+                  <a
+                    href="/#hero-top"
+                    onClick={handleLink('/#hero-top')}
+                    className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                  >
+                    {isEn ? 'Sign in with Google' : 'Masuk dengan Google'}
+                  </a>
+                </li>
+              )}
               <li>
                 <a
-                  href={communityHref}
-                  onClick={() => saveUiLang(lang)}
-                  className={linkClass}
+                  href="/sitemap.xml"
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
-                  {isEn ? 'Community & Archive' : 'Komunitas & Arsip'}
+                  Sitemap (XML)
                 </a>
               </li>
-              {col2Custom.map((l) => (
-                <CustomLinkItem key={l.id} link={l} />
-              ))}
             </ul>
           </div>
 
           {/* Column 3: Legal & Info */}
-          <div className="flex min-w-0 flex-col gap-3">
-            <h3 className="mb-1 text-[13.5px] font-bold uppercase tracking-[0.08em] text-slate-50">
-              {isEn ? 'Legal & Info' : 'Legal & Info'}
+          <div className="flex flex-col gap-3 min-w-0">
+            <h3 className="text-[13px] font-bold uppercase tracking-[0.08em] text-slate-50 mb-0.5">
+              Legal &amp; Info
             </h3>
-            <ul className="flex flex-col gap-1 sm:gap-2">
+            <ul className="space-y-2 text-[14.5px]">
               <li>
-                <a href="/tentang" className={linkClass}>
+                <a
+                  href="/tentang"
+                  onClick={handleLink('/tentang')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
                   {isEn ? 'About Us' : 'Tentang Kami'}
                 </a>
               </li>
               <li>
-                <a href="/kontak" className={linkClass}>
+                <a
+                  href="/kontak"
+                  onClick={handleLink('/kontak')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
                   {isEn ? 'Contact' : 'Kontak'}
                 </a>
               </li>
               <li>
-                <a href="/privasi" className={linkClass}>
+                <a
+                  href="/privasi"
+                  onClick={handleLink('/privasi')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
                   {isEn ? 'Privacy Policy' : 'Kebijakan Privasi'}
                 </a>
               </li>
               <li>
-                <a href="/ketentuan" className={linkClass}>
+                <a
+                  href="/ketentuan"
+                  onClick={handleLink('/ketentuan')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
                   {isEn ? 'Terms of Service' : 'Syarat & Ketentuan'}
                 </a>
               </li>
               <li>
-                <a href="/disclaimer" className={linkClass}>
+                <a
+                  href="/disclaimer"
+                  onClick={handleLink('/disclaimer')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
                   Disclaimer
                 </a>
               </li>
-              <li>
-                <a href="/sitemap.xml" className={linkClass}>
-                  Sitemap (XML)
-                </a>
-              </li>
-              {col3Custom.map((l) => (
-                <CustomLinkItem key={l.id} link={l} />
-              ))}
             </ul>
           </div>
         </div>
 
-        {customText && (
-          <div className="mb-6 rounded-[10px] border border-slate-800 bg-slate-900/85 px-4 py-3 text-[14.5px] leading-[1.55] text-slate-300">
-            {customText}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-slate-800 pt-[22px] text-[14px] text-slate-500">
+        {/* Bottom Copyright Bar */}
+        <div className="border-t border-slate-800 pt-5 flex flex-wrap items-center justify-between gap-3 sm:gap-6 text-[13.5px] text-slate-400">
           <span>
-            &copy; 2026 komen.web.id &bull; {isEn ? 'All rights reserved.' : 'Hak cipta dilindungi.'}
+            &copy; 2026 logs.my.id &bull;{' '}
+            {isEn ? 'All rights reserved.' : 'Hak cipta dilindungi.'}
           </span>
-          <div className="inline-flex flex-wrap items-center gap-x-3.5 gap-y-2">
+          <div className="inline-flex flex-wrap items-center gap-2 sm:gap-3.5">
             <span>
               {isEn
-                ? 'Lightweight, fast, and ad-free comment widget.'
-                : 'Widget komentar ringan, cepat, dan bebas iklan.'}
+                ? 'Lightweight, private, and calm daily journal.'
+                : 'Catatan harian ringan, cepat, dan terkendali privasinya.'}
             </span>
             <span className="text-slate-600" aria-hidden="true">
               &bull;
             </span>
-            <a
-              href={crossLangHref}
-              hrefLang={crossLangTarget}
-              onClick={() => saveUiLang(crossLangTarget)}
-              className="inline-flex min-h-[34px] items-center font-semibold text-slate-300 transition hover:text-blue-400 hover:underline sm:min-h-0"
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="text-slate-200 font-semibold hover:text-emerald-400 hover:underline transition-colors cursor-pointer"
             >
-              {isEn ? 'Versi Indonesia' : 'English Demo'}
-            </a>
+              {isEn ? 'Versi Indonesia' : 'English Version'}
+            </button>
           </div>
         </div>
       </div>

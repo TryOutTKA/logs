@@ -117,6 +117,11 @@ export function PublicProfileView({
   const { profile, access, entries = [], calendar_days = [] } = data;
   const hideAmounts = profile.hide_amounts_public;
   const hideMenstrual = profile.hide_menstrual_public;
+  const hiddenCategories: DiaryCategory[] = Array.isArray(profile.hidden_categories_public)
+    ? profile.hidden_categories_public
+    : hideMenstrual
+      ? ['menstrual']
+      : [];
   const daySummary = calendar_days.find((d) => d.date === selectedDate);
 
   return (
@@ -151,6 +156,15 @@ export function PublicProfileView({
             @{profile.username}
             {profile.bio ? ` · ${profile.bio}` : ''}
           </p>
+          {profile.aliases && profile.aliases.length > 1 ? (
+            <p className="text-[11.5px] font-mono text-slate-400 mt-0.5 truncate">
+              {lang === 'en' ? 'Aliases: ' : 'Alias: '}
+              {profile.aliases
+                .filter((a) => a !== profile.username)
+                .map((a) => `@${a}`)
+                .join(' · ')}
+            </p>
+          ) : null}
         </div>
       </header>
 
@@ -205,6 +219,7 @@ export function PublicProfileView({
                 summaries={access === 'calendar_only' ? calendar_days : undefined}
                 hideAmounts={hideAmounts}
                 hideMenstrual={hideMenstrual}
+                hiddenCategories={hiddenCategories}
                 sourceNote={
                   access === 'calendar_only'
                     ? lang === 'en'

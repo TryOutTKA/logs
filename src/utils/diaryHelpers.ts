@@ -1,4 +1,14 @@
-import type { DiaryCategory, DiaryEntry, UiLang } from '../types';
+import type { DefaultCategoryMode, DiaryCategory, DiaryEntry, UiLang } from '../types';
+
+export const DEFAULT_ENABLED_CATEGORIES: DiaryCategory[] = [
+  'makan',
+  'minum',
+  'belanja',
+  'uang_masuk',
+  'menstrual',
+  'pekerjaan',
+  'diary',
+];
 
 export const CAT_ORDER: DiaryCategory[] = [
   'makan',
@@ -8,6 +18,43 @@ export const CAT_ORDER: DiaryCategory[] = [
   'menstrual',
   'pekerjaan',
   'diary',
+  'olahraga',
+  'tidur',
+  'kesehatan',
+  'ibadah',
+  'mood',
+  'belajar',
+  'transport',
+  'tagihan',
+  'tabungan',
+  'hobi',
+  'keluarga',
+];
+
+export const CAT_GROUPS: Array<{
+  id: string;
+  idLabel: string;
+  enLabel: string;
+  categories: DiaryCategory[];
+}> = [
+  {
+    id: 'core',
+    idLabel: 'Dasar & Harian',
+    enLabel: 'Core & Daily',
+    categories: ['makan', 'minum', 'diary', 'pekerjaan', 'keluarga', 'hobi'],
+  },
+  {
+    id: 'finance',
+    idLabel: 'Keuangan & Rutin',
+    enLabel: 'Finance & Bills',
+    categories: ['belanja', 'uang_masuk', 'transport', 'tagihan', 'tabungan'],
+  },
+  {
+    id: 'wellness',
+    idLabel: 'Kesehatan & Gaya Hidup',
+    enLabel: 'Health & Lifestyle',
+    categories: ['menstrual', 'olahraga', 'tidur', 'kesehatan', 'ibadah', 'mood', 'belajar'],
+  },
 ];
 
 export const CAT_META: Record<
@@ -69,10 +116,216 @@ export const CAT_META: Record<
     text: 'text-violet-800',
     bg: 'bg-violet-50',
   },
+  olahraga: {
+    idLabel: 'Olahraga',
+    enLabel: 'Workout',
+    dot: 'bg-lime-600',
+    text: 'text-lime-800',
+    bg: 'bg-lime-50',
+  },
+  tidur: {
+    idLabel: 'Tidur',
+    enLabel: 'Sleep',
+    dot: 'bg-slate-600',
+    text: 'text-slate-800',
+    bg: 'bg-slate-100',
+  },
+  kesehatan: {
+    idLabel: 'Kesehatan & Obat',
+    enLabel: 'Health & Meds',
+    dot: 'bg-red-600',
+    text: 'text-red-800',
+    bg: 'bg-red-50',
+  },
+  ibadah: {
+    idLabel: 'Ibadah',
+    enLabel: 'Prayer / Faith',
+    dot: 'bg-teal-600',
+    text: 'text-teal-800',
+    bg: 'bg-teal-50',
+  },
+  mood: {
+    idLabel: 'Mood & Emosi',
+    enLabel: 'Mood & Feeling',
+    dot: 'bg-pink-600',
+    text: 'text-pink-800',
+    bg: 'bg-pink-50',
+  },
+  belajar: {
+    idLabel: 'Belajar & Baca',
+    enLabel: 'Study & Reading',
+    dot: 'bg-blue-600',
+    text: 'text-blue-800',
+    bg: 'bg-blue-50',
+  },
+  transport: {
+    idLabel: 'Transportasi',
+    enLabel: 'Transport',
+    dot: 'bg-cyan-600',
+    text: 'text-cyan-800',
+    bg: 'bg-cyan-50',
+  },
+  tagihan: {
+    idLabel: 'Tagihan',
+    enLabel: 'Bills',
+    dot: 'bg-orange-600',
+    text: 'text-orange-800',
+    bg: 'bg-orange-50',
+  },
+  tabungan: {
+    idLabel: 'Tabungan',
+    enLabel: 'Savings',
+    dot: 'bg-emerald-700',
+    text: 'text-emerald-900',
+    bg: 'bg-emerald-50',
+  },
+  hobi: {
+    idLabel: 'Hobi & Hiburan',
+    enLabel: 'Hobby & Leisure',
+    dot: 'bg-fuchsia-600',
+    text: 'text-fuchsia-800',
+    bg: 'bg-fuchsia-50',
+  },
+  keluarga: {
+    idLabel: 'Keluarga & Sosial',
+    enLabel: 'Family & Social',
+    dot: 'bg-yellow-600',
+    text: 'text-yellow-800',
+    bg: 'bg-yellow-50',
+  },
 };
 
 export function catLabel(cat: DiaryCategory, lang: UiLang): string {
-  return lang === 'en' ? CAT_META[cat].enLabel : CAT_META[cat].idLabel;
+  const meta = CAT_META[cat] || CAT_META.diary;
+  return lang === 'en' ? meta.enLabel : meta.idLabel;
+}
+
+export function sanitizeEnabledCategories(input: unknown): DiaryCategory[] {
+  const allowed = new Set<string>(CAT_ORDER);
+  if (!Array.isArray(input)) return [...DEFAULT_ENABLED_CATEGORIES];
+  const unique: DiaryCategory[] = [];
+  for (const raw of input) {
+    const c = String(raw || '') as DiaryCategory;
+    if (allowed.has(c) && !unique.includes(c)) unique.push(c);
+  }
+  return unique.length > 0 ? unique : [...DEFAULT_ENABLED_CATEGORIES];
+}
+
+export function resolveDefaultCategory(params: {
+  enabledCategories: DiaryCategory[];
+  mode: DefaultCategoryMode;
+  fixedCategory: DiaryCategory;
+  lastUsedCategory: DiaryCategory | null;
+  entries: DiaryEntry[];
+  lang: UiLang;
+}): { category: DiaryCategory; reason: string } {
+  const enabled =
+    params.enabledCategories.length > 0 ? params.enabledCategories : DEFAULT_ENABLED_CATEGORIES;
+  const enabledSet = new Set(enabled);
+  const isEn = params.lang === 'en';
+
+  if (params.mode === 'fixed') {
+    const chosen = enabledSet.has(params.fixedCategory) ? params.fixedCategory : enabled[0];
+    return {
+      category: chosen,
+      reason: isEn ? 'Fixed default' : 'Default manual',
+    };
+  }
+
+  if (params.mode === 'most_used') {
+    const counts = new Map<DiaryCategory, number>();
+    for (const e of params.entries) {
+      if (!enabledSet.has(e.category)) continue;
+      counts.set(e.category, (counts.get(e.category) || 0) + 1);
+    }
+    let best: DiaryCategory | null = null;
+    let bestCount = 0;
+    for (const c of enabled) {
+      const n = counts.get(c) || 0;
+      if (n > bestCount || (n === bestCount && n > 0 && c === params.lastUsedCategory)) {
+        best = c;
+        bestCount = n;
+      }
+    }
+    if (best) {
+      return {
+        category: best,
+        reason: isEn
+          ? `Most used (${bestCount}×)`
+          : `Paling sering (${bestCount}×)`,
+      };
+    }
+    const fallback =
+      params.lastUsedCategory && enabledSet.has(params.lastUsedCategory)
+        ? params.lastUsedCategory
+        : enabled[0];
+    return {
+      category: fallback,
+      reason: isEn ? 'Most used (fallback)' : 'Paling sering dipakai',
+    };
+  }
+
+  // Default mode: 'last_used' (historically the last used category)
+  if (params.lastUsedCategory && enabledSet.has(params.lastUsedCategory)) {
+    return {
+      category: params.lastUsedCategory,
+      reason: isEn ? 'Last used' : 'Terakhir dipakai',
+    };
+  }
+
+  const latestFromEntries = params.entries
+    .filter((e) => enabledSet.has(e.category))
+    .slice()
+    .sort((a, b) => {
+      const ca = a.created_at || 0;
+      const cb = b.created_at || 0;
+      if (ca !== cb) return cb - ca;
+      const ka = `${a.entry_date} ${a.entry_time}`;
+      const kb = `${b.entry_date} ${b.entry_time}`;
+      return kb.localeCompare(ka);
+    })[0];
+
+  if (latestFromEntries) {
+    return {
+      category: latestFromEntries.category,
+      reason: isEn ? 'Last used' : 'Terakhir dipakai',
+    };
+  }
+
+  return {
+    category: enabled[0],
+    reason: isEn ? 'Last used (default)' : 'Terakhir dipakai',
+  };
+}
+
+export function emailToAlias(email: string): string {
+  return String(email || '')
+    .trim()
+    .toLowerCase()
+    .replace('@', '_')
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, 64);
+}
+
+export function normalizePhoneAlias(raw: string): string {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('62') && digits.length >= 10) {
+    return `0${digits.slice(2)}`.slice(0, 16);
+  }
+  return digits.slice(0, 16);
+}
+
+export function isValidPhoneAlias(raw: string): boolean {
+  const digits = normalizePhoneAlias(raw);
+  return digits.length === 0 || (digits.length >= 8 && digits.length <= 16);
+}
+
+export function isValidPublicIdentifier(raw: string): boolean {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(s)) return false;
+  if (s.includes('..') || s.endsWith('.')) return false;
+  return true;
 }
 
 const MONTHS_ID = [
@@ -175,11 +428,12 @@ export function nowTimeHHMM(): string {
 
 export function buildEntryShareText(entry: DiaryEntry, lang: UiLang, hideAmount = false): string {
   const label = catLabel(entry.category, lang);
-  const amt = !hideAmount && entry.amount > 0
-    ? entry.category === 'uang_masuk'
-      ? ` (+${formatRp(entry.amount)})`
-      : ` (${formatRp(entry.amount)})`
-    : '';
+  const amt =
+    !hideAmount && entry.amount > 0
+      ? entry.category === 'uang_masuk' || entry.category === 'tabungan'
+        ? ` (+${formatRp(entry.amount)})`
+        : ` (${formatRp(entry.amount)})`
+      : '';
   const atWord = lang === 'en' ? 'at' : 'pukul';
   const footer = lang === 'en' ? '— logged with logs.my.id' : '— dicatat di logs.my.id';
   return `[${label}] ${formatShortDate(entry.entry_date, lang)} ${atWord} ${entry.entry_time}${amt}\n${entry.note}\n${footer}`;
@@ -191,14 +445,18 @@ export function buildDayShareText(
   lang: UiLang,
   hideAmount = false,
 ): string {
-  const header = lang === 'en' ? `Logs for ${formatLongDate(dateKey, lang)}:` : `Catatan ${formatLongDate(dateKey, lang)}:`;
+  const header =
+    lang === 'en'
+      ? `Logs for ${formatLongDate(dateKey, lang)}:`
+      : `Catatan ${formatLongDate(dateKey, lang)}:`;
   const lines = [header];
   entries.slice(0, 8).forEach((it) => {
-    const amt = !hideAmount && it.amount > 0
-      ? it.category === 'uang_masuk'
-        ? ` [+${formatRp(it.amount)}]`
-        : ` [${formatRp(it.amount)}]`
-      : '';
+    const amt =
+      !hideAmount && it.amount > 0
+        ? it.category === 'uang_masuk' || it.category === 'tabungan'
+          ? ` [+${formatRp(it.amount)}]`
+          : ` [${formatRp(it.amount)}]`
+        : '';
     lines.push(`• ${it.entry_time} (${catLabel(it.category, lang)})${amt} — ${it.note}`);
   });
   if (entries.length > 8) {
