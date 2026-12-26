@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lock, Pencil, Share2, Trash2 } from 'lucide-react';
-import type { DiaryCategory, DiaryEntry, PublicDaySummary, UiLang } from '../types';
+import type {
+  CustomCategory,
+  DiaryCategory,
+  DiaryEntry,
+  PublicDaySummary,
+  UiLang,
+} from '../types';
 import {
-  CAT_META,
   catLabel,
+  DEFAULT_CURRENCY_CODE,
   DEFAULT_ENABLED_CATEGORIES,
+  formatCurrency,
   formatDayMonth,
   formatLongDate,
-  formatRp,
   formatShortDate,
+  getCategoryAmountType,
+  getCategoryMeta,
+  getCurrencySymbol,
+  isZeroDecimalCurrency,
   nowTimeHHMM,
+  sanitizeCurrencyCode,
 } from '../utils/diaryHelpers';
 
 interface DayDetailPanelProps {
@@ -22,6 +33,8 @@ interface DayDetailPanelProps {
   daySummary?: PublicDaySummary;
   hideAmounts?: boolean;
   enabledCategories?: DiaryCategory[];
+  customCategories?: CustomCategory[];
+  currencyCode?: string;
   defaultCategory?: DiaryCategory;
   defaultCategoryReason?: string;
   turnstileSiteKey?: string;
@@ -64,6 +77,8 @@ export function DayDetailPanel({
   daySummary,
   hideAmounts = false,
   enabledCategories,
+  customCategories = [],
+  currencyCode = DEFAULT_CURRENCY_CODE,
   defaultCategory,
   defaultCategoryReason,
   turnstileSiteKey = '',
@@ -156,12 +171,25 @@ export function DayDetailPanel({
         : b.entry_time.localeCompare(a.entry_time),
     );
 
+  const normCurrency = sanitizeCurrencyCode(currencyCode);
+  const currencySym = getCurrencySymbol(normCurrency);
+  const zeroDec = isZeroDecimalCurrency(normCurrency);
+  const selectedAmtType = getCategoryAmountType(category, customCategories);
+
   const daySpend = daySummary
     ? daySummary.spend
-    : dayFiltered.reduce((sum, it) => (it.category === 'uang_masuk' ? sum : sum + (it.amount || 0)), 0);
+    : dayFiltered.reduce((sum, it) => {
+        return getCategoryAmountType(it.category, customCategories) === 'expense'
+          ? sum + (it.amount || 0)
+          : sum;
+      }, 0);
   const dayIncome = daySummary
     ? daySummary.income
-    : dayFiltered.reduce((sum, it) => (it.category === 'uang_masuk' ? sum + (it.amount || 0) : sum), 0);
+    : dayFiltered.reduce((sum, it) => {
+        return getCategoryAmountType(it.category, customCategories) === 'income'
+          ? sum + (it.amount || 0)
+          : sum;
+      }, 0);
 
   const startEdit = (it: DiaryEntry) => {
     setEditingId(it.id);
@@ -184,13 +212,19 @@ export function DayDetailPanel({
     e.preventDefault();
     const trimmed = note.trim();
     if (!trimmed) return;
-    const amount = Math.max(0, Math.round(Number(amountStr) || 0));
+    const rawNum = Number(amountStr);
+    const parsedAmount =
+      selectedAmtType === 'none' || !Number.isFinite(rawNum) || rawNum <= 0
+        ? 0
+        : zeroDec
+          ? Math.round(rawNum)
+          : Math.round(rawNum * 100) / 100;
 
     if (editingId !== null && onUpdateEntry) {
       const ok = await onUpdateEntry(editingId, {
         entry_time: entryTime || '12:00',
         category,
-        amount,
+        amount: parsedAmount,
         note: trimmed,
         is_public: isPublic,
       });
@@ -203,7 +237,7 @@ export function DayDetailPanel({
       entry_date: selectedDate,
       entry_time: entryTime || nowTimeHHMM(),
       category,
-      amount,
+      amount: parsedAmount,
       note: trimmed,
       is_public: isPublic,
       website: honeypot,
@@ -242,13 +276,13 @@ export function DayDetailPanel({
                 <>
                   {' · '}
                   <span className="text-amber-800 font-semibold">
-                    {lang === 'en' ? 'Out' : 'Keluar'} {formatRp(daySpend)}
+                    {lang === 'en' ? 'Out' : 'Keluar'} {formatCurrency(daySpend, normCurrency)}
                   </span>
                   {dayIncome > 0 ? (
                     <>
                       {' · '}
                       <span className="text-green-700 font-semibold">
-                        {lang === 'en' ? 'In' : 'Masuk'} +{formatRp(dayIncome)}
+                        {lang === 'en' ? 'In' : 'Masuk'} +{formatCurrency(dayIncome, normCurrency)}
                       </span>
                     </>
                   ) : null}
@@ -294,7 +328,7 @@ export function DayDetailPanel({
           <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs text-slate-500">
             <span className="tabular-nums font-medium">
               {dayFiltered.length} {lang === 'en' ? 'entries' : 'catatan'}
-              {filterCat !== 'all' ? ` · ${catLabel(filterCat, lang)}` : ''}
+              {filterCat !== 'all' ? ` · ${catLabel(filterCat, lang, customCategories)}` : ''}
             </span>
             <button
               type="button"
@@ -325,7 +359,9 @@ export function DayDetailPanel({
               </li>
             ) : (
               dayFiltered.map((it) => {
-                const isIncome = it.category === 'uang_masuk';
+                const amtType = getCategoryAmountType(it.category, customCategories);
+                const isIncome = amtType === 'income';
+                const meta = getCategoryMeta(it.category, customCategories);
                 return (
                   <li
                     key={it.id}
@@ -342,10 +378,10 @@ export function DayDetailPanel({
                         <div className="inline-flex items-center gap-1.5 text-xs">
                           <span
                             aria-hidden="true"
-                            className={`h-1.5 w-1.5 rounded-full ${CAT_META[it.category].dot}`}
+                            className={`h-1.5 w-1.5 rounded-full ${meta.dot}`}
                           />
-                          <span className={`font-semibold ${CAT_META[it.category].text}`}>
-                            {catLabel(it.category, lang)}
+                          <span className={`font-semibold ${meta.text}`}>
+                            {catLabel(it.category, lang, customCategories)}
                           </span>
                           {!readOnly && !it.is_public ? (
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
@@ -353,14 +389,14 @@ export function DayDetailPanel({
                             </span>
                           ) : null}
                         </div>
-                        {!hideAmounts && it.amount > 0 ? (
+                        {!hideAmounts && amtType !== 'none' && it.amount > 0 ? (
                           <span
                             className={`font-mono text-xs font-semibold tabular-nums ${
                               isIncome ? 'text-green-700' : 'text-amber-800'
                             }`}
                           >
                             {isIncome ? '+' : '-'}
-                            {formatRp(it.amount)}
+                            {formatCurrency(it.amount, normCurrency)}
                           </span>
                         ) : null}
                       </div>
@@ -474,7 +510,7 @@ export function DayDetailPanel({
                       : [category, ...activeCategories]
                     ).map((c) => (
                       <option key={c} value={c}>
-                        {catLabel(c, lang)}
+                        {catLabel(c, lang, customCategories)}
                       </option>
                     ))}
                   </select>
@@ -495,18 +531,35 @@ export function DayDetailPanel({
                 </div>
 
                 <div className="col-span-2 sm:col-span-1">
-                  <label htmlFor="log-amount" className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    {lang === 'en' ? 'Amount (Rp)' : 'Nominal (Rp)'}
+                  <label htmlFor="log-amount" className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+                    {selectedAmtType === 'none'
+                      ? lang === 'en'
+                        ? 'Amount (Off)'
+                        : 'Nominal (Nonaktif)'
+                      : selectedAmtType === 'income'
+                        ? lang === 'en'
+                          ? `Income (${currencySym})`
+                          : `Pemasukan (${currencySym})`
+                        : lang === 'en'
+                          ? `Amount (${currencySym})`
+                          : `Nominal (${currencySym})`}
                   </label>
                   <input
                     id="log-amount"
                     type="number"
                     min={0}
-                    step={500}
-                    placeholder="18000"
-                    value={amountStr}
+                    step={zeroDec ? 100 : '0.01'}
+                    disabled={selectedAmtType === 'none'}
+                    placeholder={
+                      selectedAmtType === 'none'
+                        ? '—'
+                        : normCurrency === 'IDR'
+                          ? '18000'
+                          : '18.50'
+                    }
+                    value={selectedAmtType === 'none' ? '' : amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
-                    className="w-full h-9 px-2.5 text-[13px] font-mono tabular-nums rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                    className="w-full h-9 px-2.5 text-[13px] font-mono tabular-nums rounded-lg border border-slate-300 bg-white text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
                   />
                 </div>
               </div>
@@ -515,7 +568,7 @@ export function DayDetailPanel({
                 <p className="text-[11px] text-slate-500 mb-2">
                   {lang === 'en' ? 'Default category:' : 'Default otomatis:'}{' '}
                   <span className="font-semibold text-slate-700">
-                    {catLabel(resolvedInitialCat, lang)}
+                    {catLabel(resolvedInitialCat, lang, customCategories)}
                   </span>{' '}
                   ({defaultCategoryReason})
                 </p>

@@ -34,12 +34,14 @@ CREATE TABLE IF NOT EXISTS users (
     bio TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
     lang TEXT NOT NULL DEFAULT 'id',
+    currency_code TEXT NOT NULL DEFAULT 'IDR',
     calendar_public INTEGER NOT NULL DEFAULT 0,
     timeline_public INTEGER NOT NULL DEFAULT 0,
     hide_amounts_public INTEGER NOT NULL DEFAULT 1,
     hide_menstrual_public INTEGER NOT NULL DEFAULT 1,
     hidden_categories_public TEXT NOT NULL DEFAULT '["menstrual"]',
     enabled_categories TEXT NOT NULL DEFAULT '["makan","minum","belanja","uang_masuk","menstrual","pekerjaan","diary"]',
+    custom_categories TEXT NOT NULL DEFAULT '[]',
     default_category_mode TEXT NOT NULL DEFAULT 'last_used',
     default_category TEXT NOT NULL DEFAULT 'diary',
     last_used_category TEXT NOT NULL DEFAULT '',
@@ -57,7 +59,7 @@ CREATE TABLE IF NOT EXISTS entries (
     entry_date TEXT NOT NULL,
     entry_time TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'diary',
-    amount INTEGER NOT NULL DEFAULT 0,
+    amount REAL NOT NULL DEFAULT 0,
     note TEXT NOT NULL,
     is_public INTEGER NOT NULL DEFAULT 1,
     network_hash BLOB DEFAULT NULL,
@@ -133,6 +135,12 @@ const ALLOWED_CATEGORIES = new Set([
   "keluarga",
 ]);
 
+const ALLOWED_CUSTOM_COLORS = new Set([
+  "emerald", "teal", "cyan", "sky", "indigo", "violet",
+  "pink", "rose", "orange", "amber", "lime", "slate",
+]);
+const ALLOWED_AMOUNT_TYPES = new Set(["expense", "income", "none"]);
+const MAX_CUSTOM_CATEGORIES = 30;
 const ALLOWED_DEFAULT_MODES = new Set(["last_used", "most_used", "fixed"]);
 
 const RESERVED_USERNAMES = new Set([
@@ -264,12 +272,14 @@ async function ensureSchema(env) {
       bio TEXT NOT NULL DEFAULT '',
       avatar_url TEXT NOT NULL DEFAULT '',
       lang TEXT NOT NULL DEFAULT 'id',
+      currency_code TEXT NOT NULL DEFAULT 'IDR',
       calendar_public INTEGER NOT NULL DEFAULT 0,
       timeline_public INTEGER NOT NULL DEFAULT 0,
       hide_amounts_public INTEGER NOT NULL DEFAULT 1,
       hide_menstrual_public INTEGER NOT NULL DEFAULT 1,
       hidden_categories_public TEXT NOT NULL DEFAULT '["menstrual"]',
       enabled_categories TEXT NOT NULL DEFAULT '["makan","minum","belanja","uang_masuk","menstrual","pekerjaan","diary"]',
+      custom_categories TEXT NOT NULL DEFAULT '[]',
       default_category_mode TEXT NOT NULL DEFAULT 'last_used',
       default_category TEXT NOT NULL DEFAULT 'diary',
       last_used_category TEXT NOT NULL DEFAULT '',
@@ -284,7 +294,7 @@ async function ensureSchema(env) {
       entry_date TEXT NOT NULL,
       entry_time TEXT NOT NULL,
       category TEXT NOT NULL DEFAULT 'diary',
-      amount INTEGER NOT NULL DEFAULT 0,
+      amount REAL NOT NULL DEFAULT 0,
       note TEXT NOT NULL,
       is_public INTEGER NOT NULL DEFAULT 1,
       network_hash BLOB DEFAULT NULL,
@@ -316,11 +326,13 @@ async function ensureSchema(env) {
     "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE users ADD COLUMN alias_email_public INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN alias_phone_public INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE users ADD COLUMN hidden_categories_public TEXT NOT NULL DEFAULT '[\"menstrual\"]'",
-    "ALTER TABLE users ADD COLUMN enabled_categories TEXT NOT NULL DEFAULT '[\"makan\",\"minum\",\"belanja\",\"uang_masuk\",\"menstrual\",\"pekerjaan\",\"diary\"]'",
+    "ALTER TABLE users ADD COLUMN hidden_categories_public TEXT NOT NULL DEFAULT '[\\\"menstrual\\\"]'",
+    "ALTER TABLE users ADD COLUMN enabled_categories TEXT NOT NULL DEFAULT '[\\\"makan\\\",\\\"minum\\\",\\\"belanja\\\",\\\"uang_masuk\\\",\\\"menstrual\\\",\\\"pekerjaan\\\",\\\"diary\\\"]'",
     "ALTER TABLE users ADD COLUMN default_category_mode TEXT NOT NULL DEFAULT 'last_used'",
     "ALTER TABLE users ADD COLUMN default_category TEXT NOT NULL DEFAULT 'diary'",
     "ALTER TABLE users ADD COLUMN last_used_category TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'IDR'",
+    "ALTER TABLE users ADD COLUMN custom_categories TEXT NOT NULL DEFAULT '[]'",
   ];
   for (const sql of alters) {
     try {
@@ -480,7 +492,56 @@ function sanitizePublicIdentifier(raw) {
   return s;
 }
 
-function sanitizeEnabledCategories(input) {
+function sanitizeCurrencyCode(raw) {
+  const code = String(raw || "").trim().toUpperCase().replace(/[^A-Z]/g, "");
+  return /^[A-Z]{3}$/.test(code) ? code : "IDR";
+}
+
+function sanitizeCustomCategories(input) {
+  let list = input;
+  if (typeof input === "string") {
+    try {
+      list = JSON.parse(input);
+    } catch (_e) {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const id = String(item.id || "").trim().toLowerCase();
+    const label = String(item.label || "").trim().slice(0, 32);
+    if (!/^custom_[a-z0-9_]{1,40}$/.test(id) || !label || seen.has(id)) continue;
+    const color = ALLOWED_CUSTOM_COLORS.has(item.color) ? item.color : "emerald";
+    const amount_type = ALLOWED_AMOUNT_TYPES.has(item.amount_type) ? item.amount_type : "expense";
+    seen.add(id);
+    out.push({ id, label, color, amount_type });
+    if (out.length >= MAX_CUSTOM_CATEGORIES) break;
+  }
+  return out;
+}
+
+function isAllowedCategoryForUser(category, customCats) {
+  if (ALLOWED_CATEGORIES.has(category)) return true;
+  return (customCats || []).some((c) => c.id === category);
+}
+
+function getCategoryAmountTypeForUser(category, customCats) {
+  if (category === "uang_masuk") return "income";
+  if (ALLOWED_CATEGORIES.has(category)) return "expense";
+  const found = (customCats || []).find((c) => c.id === category);
+  return found ? found.amount_type : "expense";
+}
+
+function sanitizeAmount(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1000000000, Math.round(n * 100) / 100);
+}
+
+function sanitizeEnabledCategories(input, customCats = []) {
   let list = input;
   if (typeof input === "string") {
     try {
@@ -490,15 +551,16 @@ function sanitizeEnabledCategories(input) {
     }
   }
   if (!Array.isArray(list)) return [...DEFAULT_ENABLED_CATEGORIES];
+  const customSet = new Set((customCats || []).map((c) => c.id));
   const out = [];
   for (const raw of list) {
     const c = String(raw || "").trim();
-    if (ALLOWED_CATEGORIES.has(c) && !out.includes(c)) out.push(c);
+    if ((ALLOWED_CATEGORIES.has(c) || customSet.has(c)) && !out.includes(c)) out.push(c);
   }
   return out.length > 0 ? out : [...DEFAULT_ENABLED_CATEGORIES];
 }
 
-function sanitizeHiddenCategories(input, legacyHideMenstrual = true) {
+function sanitizeHiddenCategories(input, legacyHideMenstrual = true, customCats = []) {
   let list = input;
   if (typeof input === "string") {
     try {
@@ -508,10 +570,11 @@ function sanitizeHiddenCategories(input, legacyHideMenstrual = true) {
     }
   }
   if (!Array.isArray(list)) return legacyHideMenstrual ? ["menstrual"] : [];
+  const customSet = new Set((customCats || []).map((c) => c.id));
   const out = [];
   for (const raw of list) {
     const c = String(raw || "").trim();
-    if (ALLOWED_CATEGORIES.has(c) && !out.includes(c)) out.push(c);
+    if ((ALLOWED_CATEGORIES.has(c) || customSet.has(c)) && !out.includes(c)) out.push(c);
   }
   return out;
 }
@@ -529,13 +592,19 @@ function buildPublicAliases(u) {
 }
 
 function mapUserRow(row) {
+  const customCats = sanitizeCustomCategories(row.custom_categories);
   const mode = ALLOWED_DEFAULT_MODES.has(row.default_category_mode)
     ? row.default_category_mode
     : "last_used";
-  const defCat = ALLOWED_CATEGORIES.has(row.default_category) ? row.default_category : "diary";
-  const lastCat = row.last_used_category && ALLOWED_CATEGORIES.has(row.last_used_category)
+  const defCat = isAllowedCategoryForUser(row.default_category, customCats) ? row.default_category : "diary";
+  const lastCat = row.last_used_category && isAllowedCategoryForUser(row.last_used_category, customCats)
     ? row.last_used_category
     : null;
+  const hiddenCats = sanitizeHiddenCategories(
+    row.hidden_categories_public,
+    Boolean(Number(row.hide_menstrual_public)),
+    customCats
+  );
   return {
     id: Number(row.id),
     email: String(row.email),
@@ -547,18 +616,14 @@ function mapUserRow(row) {
     bio: String(row.bio || ""),
     avatar_url: String(row.avatar_url || ""),
     lang: row.lang === "en" ? "en" : "id",
+    currency_code: sanitizeCurrencyCode(row.currency_code),
     calendar_public: Boolean(Number(row.calendar_public)),
     timeline_public: Boolean(Number(row.timeline_public)),
     hide_amounts_public: Boolean(Number(row.hide_amounts_public)),
-    hide_menstrual_public: sanitizeHiddenCategories(
-      row.hidden_categories_public,
-      Boolean(Number(row.hide_menstrual_public))
-    ).includes("menstrual"),
-    hidden_categories_public: sanitizeHiddenCategories(
-      row.hidden_categories_public,
-      Boolean(Number(row.hide_menstrual_public))
-    ),
-    enabled_categories: sanitizeEnabledCategories(row.enabled_categories),
+    hide_menstrual_public: hiddenCats.includes("menstrual"),
+    hidden_categories_public: hiddenCats,
+    enabled_categories: sanitizeEnabledCategories(row.enabled_categories, customCats),
+    custom_categories: customCats,
     default_category_mode: mode,
     default_category: defCat,
     last_used_category: lastCat,
@@ -572,8 +637,8 @@ function mapEntryRow(row, hideAmount = false) {
     user_id: Number(row.user_id),
     entry_date: String(row.entry_date),
     entry_time: String(row.entry_time),
-    category: ALLOWED_CATEGORIES.has(row.category) ? row.category : "diary",
-    amount: hideAmount ? 0 : Math.max(0, Number(row.amount) || 0),
+    category: String(row.category || "diary"),
+    amount: hideAmount ? 0 : sanitizeAmount(row.amount),
     note: String(row.note || ""),
     is_public: Boolean(Number(row.is_public)),
     created_at: Number(row.created_at),
@@ -746,15 +811,21 @@ export default {
       const aliasPhonePublic = nextPhone
         ? (typeof body.alias_phone_public === "boolean" ? (body.alias_phone_public ? 1 : 0) : (sess.user.alias_phone_public ? 1 : 0))
         : 0;
+      const customCats = Array.isArray(body.custom_categories)
+        ? sanitizeCustomCategories(body.custom_categories)
+        : sess.user.custom_categories;
       const enabledCats = Array.isArray(body.enabled_categories)
-        ? sanitizeEnabledCategories(body.enabled_categories)
-        : sess.user.enabled_categories;
+        ? sanitizeEnabledCategories(body.enabled_categories, customCats)
+        : sanitizeEnabledCategories(sess.user.enabled_categories, customCats);
       const defaultMode = typeof body.default_category_mode === "string" && ALLOWED_DEFAULT_MODES.has(body.default_category_mode)
         ? body.default_category_mode
         : sess.user.default_category_mode;
-      const defaultCategory = typeof body.default_category === "string" && ALLOWED_CATEGORIES.has(body.default_category)
+      const defaultCategoryCandidate = typeof body.default_category === "string" && isAllowedCategoryForUser(body.default_category, customCats)
         ? body.default_category
         : sess.user.default_category;
+      const defaultCategory = isAllowedCategoryForUser(defaultCategoryCandidate, customCats)
+        ? defaultCategoryCandidate
+        : (enabledCats[0] || "diary");
 
       const displayName = typeof body.display_name === "string"
         ? body.display_name.trim().slice(0, 60)
@@ -763,12 +834,15 @@ export default {
         ? body.bio.trim().slice(0, 180)
         : sess.user.bio;
       const lang = body.lang === "en" ? "en" : body.lang === "id" ? "id" : sess.user.lang;
+      const currencyCode = typeof body.currency_code === "string"
+        ? sanitizeCurrencyCode(body.currency_code)
+        : sess.user.currency_code;
       const calendarPublic = typeof body.calendar_public === "boolean" ? (body.calendar_public ? 1 : 0) : (sess.user.calendar_public ? 1 : 0);
       const timelinePublic = typeof body.timeline_public === "boolean" ? (body.timeline_public ? 1 : 0) : (sess.user.timeline_public ? 1 : 0);
       const hideAmounts = typeof body.hide_amounts_public === "boolean" ? (body.hide_amounts_public ? 1 : 0) : (sess.user.hide_amounts_public ? 1 : 0);
       let hiddenCats = Array.isArray(body.hidden_categories_public)
-        ? sanitizeHiddenCategories(body.hidden_categories_public, true)
-        : sess.user.hidden_categories_public;
+        ? sanitizeHiddenCategories(body.hidden_categories_public, true, customCats)
+        : sanitizeHiddenCategories(sess.user.hidden_categories_public, true, customCats);
       if (!Array.isArray(body.hidden_categories_public) && typeof body.hide_menstrual_public === "boolean") {
         const set = new Set(hiddenCats);
         if (body.hide_menstrual_public) set.add("menstrual");
@@ -780,10 +854,10 @@ export default {
       await env.DB.prepare(
         \`UPDATE users
          SET username = ?, phone = ?, alias_email_public = ?, alias_phone_public = ?,
-             display_name = ?, bio = ?, lang = ?,
+             display_name = ?, bio = ?, lang = ?, currency_code = ?,
              calendar_public = ?, timeline_public = ?, hide_amounts_public = ?,
              hide_menstrual_public = ?, hidden_categories_public = ?, enabled_categories = ?,
-             default_category_mode = ?, default_category = ?, updated_at = ?
+             custom_categories = ?, default_category_mode = ?, default_category = ?, updated_at = ?
          WHERE id = ?\`
       ).bind(
         nextUsername,
@@ -793,12 +867,14 @@ export default {
         displayName,
         bio,
         lang,
+        currencyCode,
         calendarPublic,
         timelinePublic,
         hideAmounts,
         hideMenstrual,
         JSON.stringify(hiddenCats),
         JSON.stringify(enabledCats),
+        JSON.stringify(customCats),
         defaultMode,
         defaultCategory,
         nowSec(),
@@ -862,13 +938,14 @@ export default {
       const entryDate = String(body.entry_date || "").trim();
       const entryTime = String(body.entry_time || "").trim();
       const category = String(body.category || "diary").trim();
-      const amount = Math.max(0, Math.min(1000000000, Math.round(Number(body.amount) || 0)));
+      const rawAmount = sanitizeAmount(body.amount);
+      const amount = getCategoryAmountTypeForUser(category, sess.user.custom_categories) === "none" ? 0 : rawAmount;
       const note = String(body.note || "").trim();
       const isPublic = body.is_public === false ? 0 : 1;
 
       if (!isValidDateStr(entryDate)) return json({ error: "Format tanggal tidak valid." }, 400);
       if (!isValidTimeStr(entryTime)) return json({ error: "Format jam tidak valid." }, 400);
-      if (!ALLOWED_CATEGORIES.has(category)) return json({ error: "Kategori tidak valid." }, 400);
+      if (!isAllowedCategoryForUser(category, sess.user.custom_categories)) return json({ error: "Kategori tidak valid." }, 400);
       if (note.length < 1 || note.length > 500) return json({ error: "Catatan wajib diisi (maks 500 karakter)." }, 400);
       if (hasSpamLinks(note)) return json({ error: "Maksimal 2 tautan aman per catatan." }, 400);
 
@@ -945,15 +1022,14 @@ export default {
       const entryDate = typeof body.entry_date === "string" ? body.entry_date.trim() : existing.entry_date;
       const entryTime = typeof body.entry_time === "string" ? body.entry_time.trim() : existing.entry_time;
       const category = typeof body.category === "string" ? body.category.trim() : existing.category;
-      const amount = body.amount !== undefined
-        ? Math.max(0, Math.min(1000000000, Math.round(Number(body.amount) || 0)))
-        : Number(existing.amount);
+      const rawAmount = body.amount !== undefined ? sanitizeAmount(body.amount) : sanitizeAmount(existing.amount);
+      const amount = getCategoryAmountTypeForUser(category, sess.user.custom_categories) === "none" ? 0 : rawAmount;
       const note = typeof body.note === "string" ? body.note.trim() : existing.note;
       const isPublic = typeof body.is_public === "boolean" ? (body.is_public ? 1 : 0) : Number(existing.is_public);
 
       if (!isValidDateStr(entryDate)) return json({ error: "Format tanggal tidak valid." }, 400);
       if (!isValidTimeStr(entryTime)) return json({ error: "Format jam tidak valid." }, 400);
-      if (!ALLOWED_CATEGORIES.has(category)) return json({ error: "Kategori tidak valid." }, 400);
+      if (!isAllowedCategoryForUser(category, sess.user.custom_categories)) return json({ error: "Kategori tidak valid." }, 400);
       if (note.length < 1 || note.length > 500) return json({ error: "Catatan wajib diisi (maks 500 karakter)." }, 400);
       if (hasSpamLinks(note)) return json({ error: "Maksimal 2 tautan aman per catatan." }, 400);
 
@@ -998,6 +1074,8 @@ export default {
         bio: u.bio,
         avatar_url: u.avatar_url,
         lang: u.lang,
+        currency_code: u.currency_code,
+        custom_categories: (u.custom_categories || []).filter((c) => !hiddenSet.has(c.id)),
         calendar_public: u.calendar_public,
         timeline_public: u.timeline_public,
         hide_amounts_public: u.hide_amounts_public,
@@ -1036,9 +1114,10 @@ export default {
         agg.count += 1;
         if (!agg.categories.includes(r.category)) agg.categories.push(r.category);
         if (!u.hide_amounts_public) {
-          const amt = Math.max(0, Number(r.amount) || 0);
-          if (r.category === "uang_masuk") agg.income += amt;
-          else agg.spend += amt;
+          const amt = sanitizeAmount(r.amount);
+          const amtType = getCategoryAmountTypeForUser(r.category, u.custom_categories);
+          if (amtType === "income") agg.income += amt;
+          else if (amtType === "expense") agg.spend += amt;
         }
         if (r.entry_time < agg.first_time) agg.first_time = r.entry_time;
         if (r.entry_time > agg.last_time) agg.last_time = r.entry_time;

@@ -1,4 +1,4 @@
-export type DiaryCategory =
+export type BuiltInCategory =
   | 'makan'
   | 'minum'
   | 'belanja'
@@ -18,12 +18,39 @@ export type DiaryCategory =
   | 'hobi'
   | 'keluarga';
 
+export type CategoryColorKey =
+  | 'emerald'
+  | 'sky'
+  | 'indigo'
+  | 'violet'
+  | 'pink'
+  | 'rose'
+  | 'orange'
+  | 'amber'
+  | 'teal'
+  | 'cyan'
+  | 'lime'
+  | 'slate';
+
+export type CategoryAmountType = 'expense' | 'income' | 'none';
+
+export interface CustomCategory {
+  id: string;
+  label: string;
+  color: CategoryColorKey;
+  amount_type: CategoryAmountType;
+}
+
+export type DiaryCategory = BuiltInCategory | (string & {});
+
 export type DefaultCategoryMode = 'last_used' | 'most_used' | 'fixed';
 
 export type UiLang = 'id' | 'en';
 
 export interface CategoryPrefs {
   enabled_categories: DiaryCategory[];
+  custom_categories: CustomCategory[];
+  currency_code: string;
   default_category_mode: DefaultCategoryMode;
   default_category: DiaryCategory;
   last_used_category: DiaryCategory | null;
@@ -54,12 +81,14 @@ export interface UserProfile {
   bio: string;
   avatar_url: string;
   lang: UiLang;
+  currency_code: string;
   calendar_public: boolean;
   timeline_public: boolean;
   hide_amounts_public: boolean;
   hide_menstrual_public: boolean;
   hidden_categories_public: DiaryCategory[];
   enabled_categories: DiaryCategory[];
+  custom_categories: CustomCategory[];
   default_category_mode: DefaultCategoryMode;
   default_category: DiaryCategory;
   last_used_category: DiaryCategory | null;
@@ -83,6 +112,8 @@ export interface PublicProfileResponse {
     bio: string;
     avatar_url: string;
     lang: UiLang;
+    currency_code?: string;
+    custom_categories?: CustomCategory[];
     calendar_public: boolean;
     timeline_public: boolean;
     hide_amounts_public: boolean;

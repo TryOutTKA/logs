@@ -1,12 +1,20 @@
 import { ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
-import type { DiaryCategory, DiaryEntry, PublicDaySummary, UiLang } from '../types';
+import type {
+  CustomCategory,
+  DiaryCategory,
+  DiaryEntry,
+  PublicDaySummary,
+  UiLang,
+} from '../types';
 import {
-  CAT_META,
-  CAT_ORDER,
   catLabel,
+  DEFAULT_CURRENCY_CODE,
   DEFAULT_ENABLED_CATEGORIES,
+  formatCurrencyCompact,
   formatLongDate,
-  formatRpCompact,
+  getAllOrderedCategories,
+  getCategoryAmountType,
+  getCategoryMeta,
   getMonthTitle,
   getWeekdayHeaders,
   makeDateKey,
@@ -21,6 +29,8 @@ interface CalendarGridProps {
   entries?: DiaryEntry[];
   summaries?: PublicDaySummary[];
   enabledCategories?: DiaryCategory[];
+  customCategories?: CustomCategory[];
+  currencyCode?: string;
   hideAmounts?: boolean;
   hideMenstrual?: boolean;
   hiddenCategories?: DiaryCategory[];
@@ -42,6 +52,8 @@ export function CalendarGrid({
   entries = [],
   summaries,
   enabledCategories,
+  customCategories = [],
+  currencyCode = DEFAULT_CURRENCY_CODE,
   hideAmounts = false,
   hideMenstrual = false,
   hiddenCategories,
@@ -72,7 +84,11 @@ export function CalendarGrid({
 
   const baseCats = enabledCategories?.length ? enabledCategories : DEFAULT_ENABLED_CATEGORIES;
   const baseSet = new Set(baseCats);
-  const combinedCats = CAT_ORDER.filter((c) => baseSet.has(c) || presentCats.has(c));
+  const orderedKnown = getAllOrderedCategories(customCategories);
+  const unknownPresent = Array.from(presentCats).filter((c) => !orderedKnown.includes(c));
+  const combinedCats = [...orderedKnown, ...unknownPresent].filter(
+    (c) => baseSet.has(c) || presentCats.has(c),
+  );
   const visibleCats = hiddenSet.size > 0 ? combinedCats.filter((c) => !hiddenSet.has(c)) : combinedCats;
 
   const summaryMap = new Map<string, PublicDaySummary>();
@@ -100,8 +116,9 @@ export function CalendarGrid({
       agg.count += 1;
       if (!agg.categories.includes(it.category)) agg.categories.push(it.category);
       if (!hideAmounts) {
-        if (it.category === 'uang_masuk') agg.income += it.amount || 0;
-        else agg.spend += it.amount || 0;
+        const amtType = getCategoryAmountType(it.category, customCategories);
+        if (amtType === 'income') agg.income += it.amount || 0;
+        else if (amtType === 'expense') agg.spend += it.amount || 0;
       }
       if (it.entry_time < agg.first_time) agg.first_time = it.entry_time;
       if (it.entry_time > agg.last_time) agg.last_time = it.entry_time;
@@ -177,6 +194,7 @@ export function CalendarGrid({
           </button>
           {visibleCats.map((cat) => {
             const active = filterCat === cat;
+            const meta = getCategoryMeta(cat, customCategories);
             return (
               <button
                 key={cat}
@@ -190,11 +208,11 @@ export function CalendarGrid({
               >
                 <span
                   aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${CAT_META[cat].dot} ${
+                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${meta.dot} ${
                     active ? 'ring-1 ring-white/70' : ''
                   }`}
                 />
-                {catLabel(cat, lang)}
+                {catLabel(cat, lang, customCategories)}
               </button>
             );
           })}
@@ -302,18 +320,18 @@ export function CalendarGrid({
                   {orderedDots.map((c) => (
                     <span
                       key={c}
-                      title={catLabel(c, lang)}
-                      className={`h-[5.5px] w-[5.5px] sm:h-[6.5px] sm:w-[6.5px] rounded-full shrink-0 ${CAT_META[c].dot}`}
+                      title={catLabel(c, lang, customCategories)}
+                      className={`h-[5.5px] w-[5.5px] sm:h-[6.5px] sm:w-[6.5px] rounded-full shrink-0 ${getCategoryMeta(c, customCategories).dot}`}
                     />
                   ))}
                 </div>
                 {!hideAmounts && agg && (agg.spend > 0 || agg.income > 0) ? (
                   <div className="hidden sm:flex items-center justify-between gap-1 font-mono text-[10px] font-semibold tabular-nums">
                     <span className="text-amber-800 truncate">
-                      {agg.spend > 0 ? `-${formatRpCompact(agg.spend)}` : ''}
+                      {agg.spend > 0 ? `-${formatCurrencyCompact(agg.spend, currencyCode)}` : ''}
                     </span>
                     <span className="text-green-700 truncate">
-                      {agg.income > 0 ? `+${formatRpCompact(agg.income)}` : ''}
+                      {agg.income > 0 ? `+${formatCurrencyCompact(agg.income, currencyCode)}` : ''}
                     </span>
                   </div>
                 ) : null}
@@ -336,8 +354,8 @@ export function CalendarGrid({
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
           {visibleCats.map((cat) => (
             <span key={cat} className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${CAT_META[cat].dot}`} />
-              {catLabel(cat, lang)}
+              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${getCategoryMeta(cat, customCategories).dot}`} />
+              {catLabel(cat, lang, customCategories)}
             </span>
           ))}
         </div>
