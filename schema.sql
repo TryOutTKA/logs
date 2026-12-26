@@ -1,176 +1,75 @@
--- Cloudflare D1 Normalized Schema for komen.web.id (v2 / Worker 2026.12.24-v11)
--- Run this in Cloudflare Dashboard > D1 > komen-db > Console,
--- or let the Worker auto-bootstrap / auto-migrate on first request.
--- Note: For an existing D1 database with legacy comments rows, run migrate-telemetry.sql
--- (or let the Worker's ensureSchema() auto-migration run safely on first request).
+-- Cloudflare D1 Schema for logs.my.id
+-- Database: logsmyid-db (ID: 3d154727-2bfe-4f7a-b653-f0dd236d3dce)
+-- Direct end-user architecture (no multi-tenant domains, no public comment threads).
+-- Run via: wrangler d1 execute logsmyid-db --remote --file=./schema.sql
+-- Or let the Worker auto-bootstrap on first request via ensureSchema().
 
--- 1. Dimension table: Cities (country_code stored once per city, no duplication on comments/events)
-CREATE TABLE IF NOT EXISTS cities (
+-- 1. Users (authenticated exclusively via Google Account)
+CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL DEFAULT '',
-    country_code TEXT NOT NULL DEFAULT '',
-    UNIQUE(name, country_code)
+    google_sub TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    username TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL DEFAULT '',
+    bio TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
+    lang TEXT NOT NULL DEFAULT 'id',                -- 'id' | 'en'
+    calendar_public INTEGER NOT NULL DEFAULT 0,     -- 0=private, 1=public
+    timeline_public INTEGER NOT NULL DEFAULT 0,     -- 0=private, 1=public
+    hide_amounts_public INTEGER NOT NULL DEFAULT 1, -- 1=strip Rp amounts on public view
+    hide_menstrual_public INTEGER NOT NULL DEFAULT 1, -- 1=hide menstrual entries on public view
+    created_at INTEGER NOT NULL,                    -- unix epoch seconds
+    updated_at INTEGER NOT NULL                     -- unix epoch seconds
 );
 
--- 2. Dimension table: Pages (eliminates redundant domain + page_slug TEXT in comments)
-CREATE TABLE IF NOT EXISTS pages (
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+
+-- 2. Daily log entries (7 diary categories)
+CREATE TABLE IF NOT EXISTS entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    domain TEXT NOT NULL,
-    slug TEXT NOT NULL,
-    UNIQUE(domain, slug)
+    user_id INTEGER NOT NULL,
+    entry_date TEXT NOT NULL,                       -- YYYY-MM-DD
+    entry_time TEXT NOT NULL,                       -- HH:mm (24h)
+    category TEXT NOT NULL DEFAULT 'diary',         -- makan | minum | belanja | uang_masuk | menstrual | pekerjaan | diary
+    amount INTEGER NOT NULL DEFAULT 0,              -- Rupiah (non-negative integer)
+    note TEXT NOT NULL,                             -- entry text (max 500 chars)
+    is_public INTEGER NOT NULL DEFAULT 1,           -- per-entry override when user profile allows public view
+    network_hash BLOB DEFAULT NULL,                 -- 8-byte HMAC-SHA256(NETWORK_SALT, IP prefix) for anti-spam only
+    created_at INTEGER NOT NULL,                    -- unix epoch seconds
+    updated_at INTEGER NOT NULL,                    -- unix epoch seconds
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- 3. Core fact table: Normalized Comments (ultra-minimalist storage, zero raw IP/UA/ASN)
-CREATE TABLE IF NOT EXISTS comments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    page_id INTEGER NOT NULL,
-    parent_id INTEGER DEFAULT NULL,
-    author_name TEXT NOT NULL,
-    author_email TEXT DEFAULT '',
-    content TEXT NOT NULL,
-    is_admin INTEGER DEFAULT 0,
-    likes_count INTEGER DEFAULT 0,
-    reactions_json TEXT NOT NULL DEFAULT '',
-    status_code INTEGER NOT NULL DEFAULT 0, -- 0=pending, 1=approved
-    ts INTEGER NOT NULL,                    -- unix epoch seconds (replaces TEXT created_at)
-    city_id INTEGER DEFAULT NULL,           -- FK -> cities.id (includes country_code)
-    network_hash BLOB DEFAULT NULL,         -- 8-byte raw HMAC-SHA256(NETWORK_SALT, prefix)
-    flags INTEGER NOT NULL DEFAULT 0,       -- bit0=is_mobile(ASN), bit1=screen_from_client, bit2=notify_reply
-    screen_w INTEGER DEFAULT NULL,          -- exact screen.width (CSS px), nullable
-    FOREIGN KEY (parent_id) REFERENCES comments(id) ON DELETE CASCADE,
-    FOREIGN KEY (page_id) REFERENCES pages(id),
-    FOREIGN KEY (city_id) REFERENCES cities(id)
-);
+CREATE INDEX IF NOT EXISTS idx_entries_user_date ON entries(user_id, entry_date, entry_time);
+CREATE INDEX IF NOT EXISTS idx_entries_user_cat ON entries(user_id, category, entry_date);
+CREATE INDEX IF NOT EXISTS idx_entries_net_created ON entries(network_hash, created_at) WHERE network_hash IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_comments_page_status ON comments(page_id, status_code, ts);
-CREATE INDEX IF NOT EXISTS idx_comments_net ON comments(network_hash) WHERE network_hash IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_comments_ts ON comments(ts);
-
--- 4. Aggregated daily webmaster events (replaces raw visitor_events; no page_slug, no NULL in PK)
--- context: 0=widget_open (/ambil-kode-widget.html & /demo-widget.html), 1=widget_generate, 2=approve (/kelola)
--- screen_bucket: -1=unknown, 0=<360, 1=360-479, 2=480-767, 3=768-1023, 4=1024-1439, 5=>=1440
-CREATE TABLE IF NOT EXISTS events_daily (
-    day INTEGER NOT NULL,
-    context INTEGER NOT NULL,
-    domain TEXT NOT NULL,
-    city_id INTEGER NOT NULL DEFAULT 0,
-    network_hash BLOB NOT NULL DEFAULT X'',
-    screen_bucket INTEGER NOT NULL DEFAULT -1,
-    hits INTEGER NOT NULL DEFAULT 1,
-    PRIMARY KEY (day, context, domain, city_id, network_hash, screen_bucket)
-) WITHOUT ROWID;
-
--- 5. Comment Likes (legacy love dedup) & Multi-Reaction Counts (7 1-click reactions)
-CREATE TABLE IF NOT EXISTS comment_likes (
-    comment_id INTEGER NOT NULL,
-    voter_hash TEXT NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (comment_id, voter_hash),
-    FOREIGN KEY (comment_id) REFERENCES comments(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS comment_reactions (
-    comment_id INTEGER NOT NULL,
-    reaction TEXT NOT NULL,
-    voter_hash TEXT NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (comment_id, reaction, voter_hash),
-    FOREIGN KEY (comment_id) REFERENCES comments(id) ON DELETE CASCADE
-);
-
--- 6. Domains (keeps all 4 live tracking/directory columns intact)
-CREATE TABLE IF NOT EXISTS domains (
-    domain TEXT PRIMARY KEY,
-    label TEXT DEFAULT '',
-    default_lang TEXT DEFAULT 'auto', -- 'auto', 'id', or 'en'
-    is_active INTEGER DEFAULT 1,
-    verify_code TEXT DEFAULT '',
-    is_verified INTEGER DEFAULT 0,
-    verify_rotated INTEGER DEFAULT 0,
-    pin_hash TEXT DEFAULT '',
-    verified_at DATETIME DEFAULT NULL,
-    last_seen_at DATETIME DEFAULT NULL,
-    last_slug TEXT DEFAULT '',
-    show_public INTEGER DEFAULT 0,
-    hit_count INTEGER DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- 7. Owner sessions (/kelola)
-CREATE TABLE IF NOT EXISTS owner_sessions (
+-- 3. Server-side user sessions (stores SHA-256 hash of bearer/cookie token only)
+CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
-    domain TEXT NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    expires_at DATETIME NOT NULL
+    user_id INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,                    -- unix epoch seconds
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_owner_sessions_domain
-  ON owner_sessions(domain);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
-CREATE TABLE IF NOT EXISTS owner_rate_limits (
-    k TEXT PRIMARY KEY,
-    fails INTEGER NOT NULL DEFAULT 0,
-    reset_at INTEGER NOT NULL
+-- 4. Anti-spam & rate limiting buckets (no raw IP stored)
+CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket_key TEXT PRIMARY KEY,
+    hits INTEGER NOT NULL DEFAULT 0,
+    reset_at INTEGER NOT NULL                       -- unix epoch seconds
 );
 
-CREATE TABLE IF NOT EXISTS owner_magic_links (
-    token_hash TEXT PRIMARY KEY,
-    domain TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    expires_at INTEGER NOT NULL
-);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 
--- 8. Web Push subscriptions
-CREATE TABLE IF NOT EXISTS push_subscriptions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    domain TEXT NOT NULL,
-    endpoint TEXT NOT NULL UNIQUE,
-    p256dh TEXT NOT NULL,
-    auth TEXT NOT NULL,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_push_subs_domain
-  ON push_subscriptions(domain);
-
--- 9. Key-value settings
+-- 5. Key-value app settings
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 
-INSERT OR IGNORE INTO settings (key, value) VALUES ('enforce_whitelist', '0');
-
--- Drop obsolete empty raw table if created previously
-DROP TABLE IF EXISTS visitor_events;
-
--- 10. Read-friendly view for D1 Console & analytics
-DROP VIEW IF EXISTS v_comments;
-CREATE VIEW v_comments AS
-SELECT
-    c.id,
-    p.domain,
-    p.slug AS page_slug,
-    c.page_id,
-    c.parent_id,
-    c.author_name,
-    c.author_email,
-    c.content,
-    c.is_admin,
-    c.likes_count,
-    c.reactions_json,
-    CASE WHEN c.status_code = 1 THEN 'approved' ELSE 'pending' END AS status,
-    c.status_code,
-    c.ts,
-    datetime(c.ts, 'unixepoch') AS created_at,
-    c.city_id,
-    ci.name AS city,
-    ci.country_code,
-    CASE WHEN c.network_hash IS NOT NULL AND length(c.network_hash) > 0 THEN hex(c.network_hash) ELSE NULL END AS network_hash_hex,
-    (c.flags & 1) AS is_mobile,
-    ((c.flags >> 1) & 1) AS screen_from_client,
-    ((c.flags >> 2) & 1) AS notify_reply,
-    c.screen_w
-FROM comments c
-INNER JOIN pages p ON p.id = c.page_id
-LEFT JOIN cities ci ON ci.id = c.city_id;
+INSERT OR IGNORE INTO settings (key, value) VALUES ('schema_version', '1');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('site_domain', 'logs.my.id');

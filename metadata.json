@@ -1,6 +1,6 @@
 {
   "name": "logs.my.id",
-  "description": "REMIX Imported from GitHub: tkatkad/komen-mbaktutuk",
+  "description": "Pencatatan harian pribadi berbasis kalender 31 hari dengan timeline jam:menit, 7 kategori aktivitas, kontrol privasi publik/privat, login Google, dan perlindungan anti-spam.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

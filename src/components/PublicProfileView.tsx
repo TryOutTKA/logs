@@ -1,0 +1,242 @@
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Lock } from 'lucide-react';
+import type { DiaryCategory, DiaryEntry, PublicProfileResponse, UiLang } from '../types';
+import { makeDateKey, makeMonthKey } from '../utils/diaryHelpers';
+import { CalendarGrid } from './CalendarGrid';
+import { DayDetailPanel } from './DayDetailPanel';
+import { SummaryStrip } from './SummaryStrip';
+
+interface PublicProfileViewProps {
+  username: string;
+  lang: UiLang;
+  onBack: () => void;
+  onShareEntry: (entry: DiaryEntry, hideAmount: boolean) => void;
+  onShareDay: (dk: string, dayEntries: DiaryEntry[], hideAmount: boolean) => void;
+}
+
+export function PublicProfileView({
+  username,
+  lang,
+  onBack,
+  onShareEntry,
+  onShareDay,
+}: PublicProfileViewProps) {
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [monthIdx, setMonthIdx] = useState(now.getMonth());
+  const [selectedDate, setSelectedDate] = useState(
+    makeDateKey(now.getFullYear(), now.getMonth(), now.getDate()),
+  );
+  const [filterCat, setFilterCat] = useState<'all' | DiaryCategory>('all');
+  const [data, setData] = useState<PublicProfileResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    const monthKey = makeMonthKey(year, monthIdx);
+    fetch(`/api/public/${encodeURIComponent(username)}?month=${encodeURIComponent(monthKey)}`)
+      .then(async (r) => {
+        if (!active) return;
+        if (r.status === 404) {
+          setNotFound(true);
+          setData(null);
+          return;
+        }
+        if (r.ok) {
+          const json = (await r.json()) as PublicProfileResponse;
+          setData(json);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [username, year, monthIdx]);
+
+  const handlePrevMonth = () => {
+    const nextMonth = monthIdx - 1;
+    const ny = nextMonth < 0 ? year - 1 : year;
+    const nm = nextMonth < 0 ? 11 : nextMonth;
+    setYear(ny);
+    setMonthIdx(nm);
+    setSelectedDate(makeDateKey(ny, nm, 1));
+  };
+
+  const handleNextMonth = () => {
+    const nextMonth = monthIdx + 1;
+    const ny = nextMonth > 11 ? year + 1 : year;
+    const nm = nextMonth > 11 ? 0 : nextMonth;
+    setYear(ny);
+    setMonthIdx(nm);
+    setSelectedDate(makeDateKey(ny, nm, 1));
+  };
+
+  const handleToday = () => {
+    const t = new Date();
+    setYear(t.getFullYear());
+    setMonthIdx(t.getMonth());
+    setSelectedDate(makeDateKey(t.getFullYear(), t.getMonth(), t.getDate()));
+  };
+
+  if (loading) {
+    return (
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-5 py-10">
+        <div className="h-24 bg-white border border-slate-200 rounded-[14px] animate-pulse" />
+      </main>
+    );
+  }
+
+  if (notFound || !data) {
+    return (
+      <main className="max-w-[680px] mx-auto px-4 sm:px-5 py-16 text-center">
+        <h1 className="text-2xl font-bold text-slate-900">
+          {lang === 'en' ? 'Profile not found' : 'Profil tidak ditemukan'}
+        </h1>
+        <p className="text-sm text-slate-600 mt-2">
+          {lang === 'en'
+            ? `No diary found at logs.my.id/@${username}.`
+            : `Tidak ada catatan harian di logs.my.id/@${username}.`}
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="mt-6 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          {lang === 'en' ? 'Back to Home' : 'Kembali ke Beranda'}
+        </button>
+      </main>
+    );
+  }
+
+  const { profile, access, entries = [], calendar_days = [] } = data;
+  const hideAmounts = profile.hide_amounts_public;
+  const hideMenstrual = profile.hide_menstrual_public;
+  const daySummary = calendar_days.find((d) => d.date === selectedDate);
+
+  return (
+    <main className="max-w-[1280px] mx-auto px-4 sm:px-5 py-6 pb-16">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 mb-4 cursor-pointer"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        {lang === 'en' ? 'Back to logs.my.id' : 'Kembali ke logs.my.id'}
+      </button>
+
+      <header className="mb-5 flex items-center gap-4">
+        {profile.avatar_url ? (
+          <img
+            src={profile.avatar_url}
+            alt={profile.display_name || profile.username}
+            referrerPolicy="no-referrer"
+            className="h-12 w-12 rounded-full object-cover border border-slate-200 shrink-0"
+          />
+        ) : (
+          <div className="h-12 w-12 rounded-full bg-emerald-100 text-emerald-800 font-bold text-lg flex items-center justify-center shrink-0">
+            {(profile.display_name || profile.username).slice(0, 1).toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 truncate">
+            {profile.display_name || `@${profile.username}`}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 truncate">
+            @{profile.username}
+            {profile.bio ? ` · ${profile.bio}` : ''}
+          </p>
+        </div>
+      </header>
+
+      {access === 'private' ? (
+        <div className="bg-white border border-slate-200 rounded-[14px] p-10 text-center max-w-lg">
+          <div className="mx-auto mb-3 h-11 w-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">
+            {lang === 'en' ? 'This diary is private' : 'Catatan harian ini bersifat privat'}
+          </h2>
+          <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+            {lang === 'en'
+              ? 'The owner has turned off public access for both calendar and timeline.'
+              : 'Pemilik menutup akses publik untuk kalender maupun timeline.'}
+          </p>
+        </div>
+      ) : (
+        <>
+          <SummaryStrip
+            year={year}
+            monthIdx={monthIdx}
+            selectedDate={selectedDate}
+            lang={lang}
+            entries={access === 'calendar_only' ? undefined : entries}
+            summaries={access === 'calendar_only' ? calendar_days : undefined}
+            hideAmounts={hideAmounts}
+          />
+
+          {access === 'timeline_only' ? (
+            <div className="max-w-2xl">
+              <DayDetailPanel
+                selectedDate={selectedDate}
+                entries={entries}
+                filterCat={filterCat}
+                lang={lang}
+                readOnly
+                hideAmounts={hideAmounts}
+                onShareEntry={(e) => onShareEntry(e, hideAmounts)}
+                onShareDay={(dk, list) => onShareDay(dk, list, hideAmounts)}
+              />
+            </div>
+          ) : (
+            <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.42fr)_minmax(340px,0.98fr)] gap-5 items-start">
+              <CalendarGrid
+                year={year}
+                monthIdx={monthIdx}
+                selectedDate={selectedDate}
+                filterCat={filterCat}
+                lang={lang}
+                entries={access === 'full' ? entries : undefined}
+                summaries={access === 'calendar_only' ? calendar_days : undefined}
+                hideAmounts={hideAmounts}
+                hideMenstrual={hideMenstrual}
+                sourceNote={
+                  access === 'calendar_only'
+                    ? lang === 'en'
+                      ? 'Public summary only'
+                      : 'Ringkasan publik saja'
+                    : lang === 'en'
+                      ? 'Public view'
+                      : 'Tampilan publik'
+                }
+                onSelectDate={setSelectedDate}
+                onPrevMonth={handlePrevMonth}
+                onNextMonth={handleNextMonth}
+                onToday={handleToday}
+                onFilterChange={setFilterCat}
+              />
+
+              <DayDetailPanel
+                selectedDate={selectedDate}
+                entries={entries}
+                filterCat={filterCat}
+                lang={lang}
+                readOnly
+                hideTimeline={access === 'calendar_only'}
+                daySummary={daySummary}
+                hideAmounts={hideAmounts}
+                onShareEntry={(e) => onShareEntry(e, hideAmounts)}
+                onShareDay={(dk, list) => onShareDay(dk, list, hideAmounts)}
+              />
+            </section>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

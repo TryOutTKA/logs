@@ -1,174 +1,130 @@
-export type TabKey = 'preview' | 'admin' | 'telemetry' | 'seeder' | 'importer' | 'domains' | 'setup' | 'footer';
+export type DiaryCategory =
+  | 'makan'
+  | 'minum'
+  | 'belanja'
+  | 'uang_masuk'
+  | 'menstrual'
+  | 'pekerjaan'
+  | 'diary';
 
-export interface FooterCustomLink {
-  id: string;
-  label: string;
-  url: string;
-  column: 1 | 2 | 3;
-  isExternal?: boolean;
-  isNoindex?: boolean;
+export type UiLang = 'id' | 'en';
+
+export interface DiaryEntry {
+  id: number | string;
+  user_id?: number;
+  entry_date: string; // YYYY-MM-DD
+  entry_time: string; // HH:mm
+  category: DiaryCategory;
+  amount: number;
+  note: string;
+  is_public: boolean;
+  created_at?: number;
+  updated_at?: number;
+  isSeed?: boolean;
 }
 
-export interface FooterConfig {
-  customText?: string;
-  customLinks?: FooterCustomLink[];
-}
-export type SeedStructure = 'mixed' | 'plain' | 'nested';
-export type SeedTone = 'natural' | 'curious' | 'expert' | 'supportive';
-
-export interface SeedReplyInput {
-  author_name: string;
-  content: string;
-  is_admin?: boolean;
-  likes_count?: number;
-  hours_ago?: number;
-}
-
-export interface SeedThreadInput {
-  author_name: string;
-  content: string;
-  is_admin?: boolean;
-  likes_count?: number;
-  hours_ago?: number;
-  replies?: SeedReplyInput[];
-}
-
-export interface SeedTargetUrl {
-  domain: string;
-  slug: string;
-  url: string;
-  label: string;
-  defaultLang: 'auto' | 'id' | 'en';
-  approvedCount: number;
-  pendingCount: number;
-  totalCount: number;
-  hitCount: number;
-  lastActivityAt: string;
-}
-
-export interface CommentRecord {
+export interface UserProfile {
   id: number;
-  domain: string;
-  page_slug: string;
-  parent_id: number | null;
-  author_name: string;
-  author_email: string;
-  content: string;
-  is_admin: number;
-  likes_count?: number;
-  status: 'pending' | 'approved';
-  created_at: string;
+  email: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  avatar_url: string;
+  lang: UiLang;
+  calendar_public: boolean;
+  timeline_public: boolean;
+  hide_amounts_public: boolean;
+  hide_menstrual_public: boolean;
+  created_at: number;
 }
 
-export interface DomainRecord {
-  domain: string;
-  label: string;
-  default_lang: 'auto' | 'id' | 'en';
-  is_active: boolean;
-  show_public?: boolean;
-  verify_code?: string;
-  is_verified?: boolean;
-  last_slug?: string | null;
-  last_seen_at?: string | null;
-  hit_count?: number;
-  created_at: string;
-  commentCount?: number;
-  pendingCount?: number;
+export interface PublicDaySummary {
+  date: string;
+  count: number;
+  categories: DiaryCategory[];
+  spend: number;
+  income: number;
+  first_time: string;
+  last_time: string;
 }
 
-export interface NotificationLog {
-  id: string;
-  comment_id: number;
-  channel: 'telegram' | 'resend';
-  delivery: 'sent' | 'simulated' | 'failed';
-  domain: string;
-  slug: string;
-  lang: 'ID' | 'EN';
-  preview: string;
-  created_at: string;
-  resolved?: 'approved' | 'deleted';
+export interface PublicProfileResponse {
+  profile: {
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_url: string;
+    lang: UiLang;
+    calendar_public: boolean;
+    timeline_public: boolean;
+    hide_amounts_public: boolean;
+    hide_menstrual_public: boolean;
+  };
+  access: 'full' | 'calendar_only' | 'timeline_only' | 'private';
+  month: string;
+  entries?: DiaryEntry[];
+  calendar_days?: PublicDaySummary[];
 }
 
 export interface PublicConfig {
-  apiBase: string;
-  authRequired: boolean;
-  enforceWhitelist: boolean;
-  hasGeminiKey?: boolean;
-  cacheEntries: number;
-  integrations: {
+  domain: string;
+  databaseName: string;
+  databaseId: string;
+  googleClientId: string;
+  turnstileSiteKey: string;
+  antiSpam: {
     turnstile: boolean;
-    telegram: boolean;
-    resend: boolean;
+    rateLimit: boolean;
+    honeypot: boolean;
+    linkGuard: boolean;
   };
-  schemaReady: boolean;
 }
 
-export interface AdminStats {
-  total: number;
-  pending: number;
-  approved: number;
-  domains: number;
-  cacheEntries: number;
-}
-
-export interface AdminCounts {
-  pending: number;
-  approved: number;
-  all: number;
-}
-
-export interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-  hasPrev: boolean;
-  hasNext: boolean;
-}
-
-export interface TelemetryCooccupancyRow {
-  net: string;
-  guests: number;
-  comments: number;
-  cities: string | null;
-}
-
-export interface TelemetryCityRow {
-  country_code: string;
-  city: string;
-  count: number;
-}
-
-export interface TelemetryBucketRow {
-  bucket: number;
-  label: string;
-  hits: number;
-}
-
-export interface TelemetryReport {
-  schemaVersion: number;
-  saltConfigured: boolean;
-  summary: {
-    totalComments: number;
-    withNetwork: number;
-    withCity: number;
-    withScreen: number;
-    mobileComments: number;
-    widgetOpens: number;
-    widgetGenerates: number;
-    approves: number;
-  };
-  cooccupancy: TelemetryCooccupancyRow[];
-  cities: TelemetryCityRow[];
-  screenBuckets: {
-    guest: TelemetryBucketRow[];
-    webmaster: TelemetryBucketRow[];
-  };
+export interface GoogleIdCredential {
+  credential: string;
 }
 
 declare global {
   interface Window {
-    gtag?: (...args: unknown[]) => void;
-    dataLayer?: unknown[];
+    google?: {
+      accounts: {
+        id: {
+          initialize: (config: {
+            client_id: string;
+            callback: (response: GoogleIdCredential) => void;
+            auto_select?: boolean;
+            cancel_on_tap_outside?: boolean;
+            context?: 'signin' | 'signup' | 'use';
+          }) => void;
+          renderButton: (
+            parent: HTMLElement,
+            options: {
+              theme?: 'outline' | 'filled_blue' | 'filled_black';
+              size?: 'large' | 'medium' | 'small';
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+              shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+              locale?: string;
+              width?: number;
+            },
+          ) => void;
+          disableAutoSelect?: () => void;
+        };
+      };
+    };
+    turnstile?: {
+      render: (
+        container: HTMLElement | string,
+        options: {
+          sitekey: string;
+          callback?: (token: string) => void;
+          'expired-callback'?: () => void;
+          'error-callback'?: () => void;
+          theme?: 'light' | 'dark' | 'auto';
+          size?: 'normal' | 'compact' | 'flexible';
+        },
+      ) => string;
+      reset: (widgetId?: string) => void;
+      remove: (widgetId?: string) => void;
+    };
   }
 }

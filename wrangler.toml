@@ -1,0 +1,25 @@
+name = "logs-my-id"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+routes = [
+  { pattern = "logs.my.id", custom_domain = true }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "logsmyid-db"
+database_id = "3d154727-2bfe-4f7a-b653-f0dd236d3dce"
+
+[vars]
+APP_ORIGIN = "https://logs.my.id"
+# Configure these via `wrangler secret put <NAME>`:
+# - GOOGLE_CLIENT_ID
+# - GOOGLE_CLIENT_SECRET
+# - SESSION_SECRET
+# - TURNSTILE_SITE_KEY
+# - TURNSTILE_SECRET_KEY
+# - NETWORK_SALT
+# - TELEGRAM_BOT_TOKEN (optional)
+# - TELEGRAM_CHAT_ID (optional)
