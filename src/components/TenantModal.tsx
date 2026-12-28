@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Loader2, X } from 'lucide-react';
+import type { UiLang } from '../types';
 import {
-  GROUP_TYPE_LABELS,
   GROUP_TYPES,
   TENANT_VISIBILITIES,
-  TENANT_VISIBILITY_LABELS,
+  getGroupTypeLabel,
+  getTenantVisibilityLabel,
   type GroupType,
   type TenantSummary,
   type TenantVisibility,
@@ -13,6 +14,7 @@ import {
 interface TenantModalProps {
   open: boolean;
   authToken: string;
+  lang?: UiLang;
   onClose: () => void;
   onCreated: (tenant: TenantSummary) => void;
 }
@@ -26,7 +28,8 @@ function suggestSlug(name: string): string {
     .slice(0, 48);
 }
 
-export function TenantModal({ open, authToken, onClose, onCreated }: TenantModalProps) {
+export function TenantModal({ open, authToken, lang = 'id', onClose, onCreated }: TenantModalProps) {
+  const isEn = lang === 'en';
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
@@ -68,7 +71,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
         error?: string;
       };
       if (!res.ok || !data.tenant) {
-        setError(data.error || 'Gagal membuat grup.');
+        setError(data.error || (isEn ? 'Failed to create group.' : 'Gagal membuat grup.'));
         return;
       }
       setName('');
@@ -80,7 +83,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
       onCreated(data.tenant);
       onClose();
     } catch {
-      setError('Gagal menghubungi server.');
+      setError(isEn ? 'Unable to reach server.' : 'Gagal menghubungi server.');
     } finally {
       setSubmitting(false);
     }
@@ -96,12 +99,12 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
       <div className="w-full max-w-[480px] rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
           <h2 id="create-grup-title" className="text-base font-bold text-slate-900">
-            Buat Grup Baru
+            {isEn ? 'Create New Group' : 'Buat Grup Baru'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup"
+            aria-label={isEn ? 'Close' : 'Tutup'}
             className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -111,7 +114,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
         <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
           <div>
             <label htmlFor="grup-name" className="block text-xs font-semibold text-slate-700 mb-1">
-              Nama Grup
+              {isEn ? 'Group Name' : 'Nama Grup'}
             </label>
             <input
               id="grup-name"
@@ -120,14 +123,14 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
               maxLength={80}
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="Contoh: Tim Produk Bandung"
+              placeholder={isEn ? 'Example: Bandung Product Team' : 'Contoh: Tim Produk Bandung'}
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
             />
           </div>
 
           <div>
             <label htmlFor="grup-slug" className="block text-xs font-semibold text-slate-700 mb-1">
-              Tautan Unik
+              {isEn ? 'Unique Link' : 'Tautan Unik'}
             </label>
             <div className="flex items-center rounded-lg border border-slate-300 overflow-hidden focus-within:border-emerald-600">
               <span className="px-2.5 py-2 bg-slate-50 text-xs text-slate-500 border-r border-slate-200">
@@ -143,7 +146,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
                   setSlugTouched(true);
                   setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'));
                 }}
-                placeholder="tim-produk-bandung"
+                placeholder={isEn ? 'product-team-bandung' : 'tim-produk-bandung'}
                 className="flex-1 min-w-0 h-9 px-2.5 text-sm font-mono focus:outline-none"
               />
             </div>
@@ -152,7 +155,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="grup-type" className="block text-xs font-semibold text-slate-700 mb-1">
-                Tipe Grup
+                {isEn ? 'Group Type' : 'Tipe Grup'}
               </label>
               <select
                 id="grup-type"
@@ -162,14 +165,14 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
               >
                 {GROUP_TYPES.map((gt) => (
                   <option key={gt} value={gt}>
-                    {GROUP_TYPE_LABELS[gt]}
+                    {getGroupTypeLabel(gt, lang)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
               <label htmlFor="grup-vis" className="block text-xs font-semibold text-slate-700 mb-1">
-                Visibilitas Default
+                {isEn ? 'Default Visibility' : 'Visibilitas Default'}
               </label>
               <select
                 id="grup-vis"
@@ -179,7 +182,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
               >
                 {TENANT_VISIBILITIES.map((v) => (
                   <option key={v} value={v}>
-                    {TENANT_VISIBILITY_LABELS[v]}
+                    {getTenantVisibilityLabel(v, lang)}
                   </option>
                 ))}
               </select>
@@ -188,7 +191,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
 
           <div>
             <label htmlFor="grup-desc" className="block text-xs font-semibold text-slate-700 mb-1">
-              Deskripsi Singkat
+              {isEn ? 'Short Description' : 'Deskripsi Singkat'}
             </label>
             <textarea
               id="grup-desc"
@@ -196,7 +199,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
               maxLength={240}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Tujuan singkat ruang catatan grup ini…"
+              placeholder={isEn ? 'Brief purpose of this group note space…' : 'Tujuan singkat ruang catatan grup ini…'}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-emerald-600 resize-none"
             />
           </div>
@@ -213,7 +216,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
               onClick={onClose}
               className="h-9 px-3.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              Batal
+              {isEn ? 'Cancel' : 'Batal'}
             </button>
             <button
               type="submit"
@@ -221,7 +224,7 @@ export function TenantModal({ open, authToken, onClose, onCreated }: TenantModal
               className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer disabled:opacity-50"
             >
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              Buat Grup
+              {isEn ? 'Create Group' : 'Buat Grup'}
             </button>
           </div>
         </form>

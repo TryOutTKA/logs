@@ -750,13 +750,17 @@ export function formatCurrency(n: number, currencyCode: string = DEFAULT_CURRENC
 export function formatCurrencyCompact(
   n: number,
   currencyCode: string = DEFAULT_CURRENCY_CODE,
+  lang: UiLang = 'id',
 ): string {
   const code = sanitizeCurrencyCode(currencyCode);
   const v = Number(n) || 0;
   if (!v) return '';
   if (code === 'IDR') {
     const r = Math.round(v);
-    if (r >= 1_000_000) return `${(r / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}jt`;
+    if (r >= 1_000_000) {
+      const m = (r / 1_000_000).toFixed(1).replace(/\.0$/, '');
+      return lang === 'en' ? `${m}M` : `${m.replace('.', ',')}jt`;
+    }
     if (r >= 1_000) return `${Math.round(r / 1_000)}k`;
     return String(r);
   }

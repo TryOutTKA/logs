@@ -103,12 +103,12 @@ export function buildOrganizationSchema(): Record<string, unknown> {
   };
 }
 
-export function buildWebSiteSchema(): Record<string, unknown> {
+export function buildWebSiteSchema(lang: 'id' | 'en' = 'id'): Record<string, unknown> {
   return {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: SITE_NAME,
-    alternateName: 'LOGS.my.id Catatan Harian',
+    alternateName: lang === 'en' ? 'LOGS.my.id Daily Journal' : 'LOGS.my.id Catatan Harian',
     url: SITE_ORIGIN,
     inLanguage: ['id-ID', 'en-US'],
     potentialAction: {
@@ -119,23 +119,27 @@ export function buildWebSiteSchema(): Record<string, unknown> {
   };
 }
 
-export function buildWebAppSchema(): Record<string, unknown> {
+export function buildWebAppSchema(lang: 'id' | 'en' = 'id'): Record<string, unknown> {
+  const isEn = lang === 'en';
   return {
     '@context': 'https://schema.org',
     '@type': 'WebApplication',
-    name: 'logs.my.id — Catatan Harian & Kalender 31 Hari',
+    name: isEn
+      ? 'logs.my.id — Daily Journal & 31-Day Calendar'
+      : 'logs.my.id — Catatan Harian & Kalender 31 Hari',
     url: SITE_ORIGIN,
     applicationCategory: 'LifestyleApplication',
     operatingSystem: 'Web, Android, iOS',
-    inLanguage: 'id-ID',
+    inLanguage: isEn ? 'en-US' : 'id-ID',
     isAccessibleForFree: true,
     offers: {
       '@type': 'Offer',
       price: '0',
-      priceCurrency: 'IDR',
+      priceCurrency: isEn ? 'USD' : 'IDR',
     },
-    description:
-      'Aplikasi web pencatatan harian berbasis kalender 31 hari dengan timeline jam:menit, pencatatan belanja & pemasukan, ruang grup tertutup, serta kontrol privasi privat bawaan.',
+    description: isEn
+      ? 'Calm 31-day calendar daily journal web app with hour:minute timeline logs, spending & income tracking, private groups, and private-by-default controls.'
+      : 'Aplikasi web pencatatan harian berbasis kalender 31 hari dengan timeline jam:menit, pencatatan belanja & pemasukan, ruang grup tertutup, serta kontrol privasi privat bawaan.',
   };
 }
 
@@ -174,18 +178,26 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
   if (clean === '/admin' || clean.startsWith('/admin/')) {
     return {
       canonicalPath: '/admin',
-      title: 'Panel Moderasi & Administrasi — logs.my.id',
-      description: 'Halaman internal administrasi dan moderasi dua faktor logs.my.id.',
+      title: isEn
+        ? 'Moderation & Administration Panel — logs.my.id'
+        : 'Panel Moderasi & Administrasi — logs.my.id',
+      description: isEn
+        ? 'Internal administration and two-factor moderation console for logs.my.id.'
+        : 'Halaman internal administrasi dan moderasi dua faktor logs.my.id.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'noindex, nofollow, noarchive',
       breadcrumbs: [
-        { name: 'Beranda', path: '/' },
+        { name: isEn ? 'Home' : 'Beranda', path: '/' },
         { name: 'Admin', path: '/admin' },
       ],
       jsonLd: [],
-      crawlerHeading: 'Akses Terbatas — Panel Administrasi',
-      crawlerLead: 'Halaman ini memerlukan autentikasi pengelola terverifikasi dua faktor.',
+      crawlerHeading: isEn
+        ? 'Restricted Access — Administration Panel'
+        : 'Akses Terbatas — Panel Administrasi',
+      crawlerLead: isEn
+        ? 'This page requires verified two-factor administrator authentication.'
+        : 'Halaman ini memerlukan autentikasi pengelola terverifikasi dua faktor.',
       crawlerSections: [],
     };
   }
@@ -193,12 +205,12 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
   if (clean === '/gariswaktu' || clean === '/jejak-harian') {
     const breadcrumbs: BreadcrumbItem[] = [
       { name: isEn ? 'Home' : 'Beranda', path: '/' },
-      { name: 'Garis Waktu', path: '/gariswaktu' },
+      { name: isEn ? 'Timeline' : 'Garis Waktu', path: '/gariswaktu' },
     ];
     return {
       canonicalPath: '/gariswaktu',
       title: isEn
-        ? 'Garis Waktu — Anonymous Daily Reflections | logs.my.id'
+        ? 'Timeline — Anonymous Daily Reflections | logs.my.id'
         : 'Garis Waktu Harian Anonim — Refleksi Sehari-hari | logs.my.id',
       description: isEn
         ? 'Explore single-entry daily reflections shared anonymously across careers and everyday life on logs.my.id without likes, view counts, or clickable profiles.'
@@ -208,28 +220,36 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
       robots: 'index, follow',
       breadcrumbs,
       jsonLd: [
-        buildWebSiteSchema(),
+        buildWebSiteSchema(lang),
         {
           '@context': 'https://schema.org',
           '@type': 'CollectionPage',
-          name: 'Garis Waktu Harian — logs.my.id',
+          name: isEn ? 'Daily Timeline — logs.my.id' : 'Garis Waktu Harian — logs.my.id',
           url: `${SITE_ORIGIN}/gariswaktu`,
-          description:
-            'Kumpulan potongan catatan aktivitas harian anonim dari pengguna berbagai latar belakang profesi dan keluarga di Indonesia.',
+          description: isEn
+            ? 'Anonymous single-entry daily reflections from people across diverse professions and households.'
+            : 'Kumpulan potongan catatan aktivitas harian anonim dari pengguna berbagai latar belakang profesi dan keluarga di Indonesia.',
         },
         buildBreadcrumbSchema(breadcrumbs),
       ],
-      crawlerHeading: 'Garis Waktu Harian Anonim — logs.my.id',
-      crawlerLead:
-        'Ruang berbagi potongan aktivitas sehari-hari secara anonim satu entri per kartu — tanpa nama penulis, tanpa angka nominal keuangan, tanpa like, dan tanpa view count.',
+      crawlerHeading: isEn
+        ? 'Anonymous Daily Timeline — logs.my.id'
+        : 'Garis Waktu Harian Anonim — logs.my.id',
+      crawlerLead: isEn
+        ? 'A calm stream of single-entry daily reflections — with no author names, no financial amounts, no likes, and no view counts.'
+        : 'Ruang berbagi potongan aktivitas sehari-hari secara anonim satu entri per kartu — tanpa nama penulis, tanpa angka nominal keuangan, tanpa like, dan tanpa view count.',
       crawlerSections: [
         {
-          heading: 'Privasi & Filter Keamanan Otomatis',
-          body: 'Setiap kiriman ke /gariswaktu otomatis menyaring kategori finansial dan sensitif, mencegah nomor telepon, tautan promosi, maupun alamat email agar tetap tenang dan aman dibaca.',
+          heading: isEn ? 'Automatic Privacy & Safety Filters' : 'Privasi & Filter Keamanan Otomatis',
+          body: isEn
+            ? 'Every post sent to /gariswaktu automatically strips financial and sensitive categories and blocks phone numbers, promotional links, and email addresses.'
+            : 'Setiap kiriman ke /gariswaktu otomatis menyaring kategori finansial dan sensitif, mencegah nomor telepon, tautan promosi, maupun alamat email agar tetap tenang dan aman dibaca.',
         },
         {
-          heading: 'Moderasi Komentar Dua Lapis',
-          body: 'Tanggapan pembaca terlebih dahulu ditinjau pengelola atau admin grup lalu disetujui oleh pemilik entri sebelum tampil di halaman publik.',
+          heading: isEn ? 'Two-Stage Comment Moderation' : 'Moderasi Komentar Dua Lapis',
+          body: isEn
+            ? 'Reader replies are reviewed by moderators or group admins first and then approved by the entry owner before appearing publicly.'
+            : 'Tanggapan pembaca terlebih dahulu ditinjau pengelola atau admin grup lalu disetujui oleh pemilik entri sebelum tampil di halaman publik.',
         },
       ],
     };
@@ -242,42 +262,60 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     const breadcrumbs: BreadcrumbItem[] = groupSlug
       ? [
           { name: isEn ? 'Home' : 'Beranda', path: '/' },
-          { name: 'Grup', path: '/grup' },
+          { name: isEn ? 'Groups' : 'Grup', path: '/grup' },
           { name: groupSlug, path: canonicalPath },
         ]
       : [
           { name: isEn ? 'Home' : 'Beranda', path: '/' },
-          { name: 'Grup', path: '/grup' },
+          { name: isEn ? 'Groups' : 'Grup', path: '/grup' },
         ];
     return {
       canonicalPath,
       title: groupSlug
-        ? `Ruang Grup ${groupSlug} — Kolaborasi Tertutup | logs.my.id`
+        ? isEn
+          ? `Group Space ${groupSlug} — Private Collaboration | logs.my.id`
+          : `Ruang Grup ${groupSlug} — Kolaborasi Tertutup | logs.my.id`
         : isEn
           ? 'Groups & Team Spaces — Private Daily Sync | logs.my.id'
           : 'Grup & Komunitas — Ruang Catatan Tim, Keluarga & Kantor | logs.my.id',
       description: groupSlug
-        ? `Halaman ruang kolaborasi tertutup ${groupSlug} di logs.my.id. Hanya anggota aktif grup yang dapat mengakses catatan dan moderasi internal.`
-        : 'Kelola ruang catatan harian tertutup untuk keluarga, komunitas olahraga, tim kerja, kantor, dan UMKM dengan isolasi anggota aktif di logs.my.id.',
+        ? isEn
+          ? `Private group workspace ${groupSlug} on logs.my.id. Only active group members can access internal notes and moderation.`
+          : `Halaman ruang kolaborasi tertutup ${groupSlug} di logs.my.id. Hanya anggota aktif grup yang dapat mengakses catatan dan moderasi internal.`
+        : isEn
+          ? 'Manage closed daily logging spaces for families, sports clubs, work teams, offices, and small businesses with active-member isolation on logs.my.id.'
+          : 'Kelola ruang catatan harian tertutup untuk keluarga, komunitas olahraga, tim kerja, kantor, dan UMKM dengan isolasi anggota aktif di logs.my.id.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: groupSlug ? 'noindex, follow' : 'index, follow',
       breadcrumbs,
       jsonLd: [buildOrganizationSchema(), buildBreadcrumbSchema(breadcrumbs)],
       crawlerHeading: groupSlug
-        ? `Ruang Grup Tertutup: ${groupSlug}`
-        : 'Grup & Ruang Catatan Kolaboratif Tertutup — logs.my.id',
+        ? isEn
+          ? `Closed Group Space: ${groupSlug}`
+          : `Ruang Grup Tertutup: ${groupSlug}`
+        : isEn
+          ? 'Groups & Closed Collaborative Spaces — logs.my.id'
+          : 'Grup & Ruang Catatan Kolaboratif Tertutup — logs.my.id',
       crawlerLead: groupSlug
-        ? 'Akses catatan internal grup dibatasi khusus bagi anggota aktif yang telah diundang dan masuk dengan akun Google.'
-        : 'Buat ruang terpisah untuk tim proyek, keluarga inti, komunitas lari, paguyuban UMKM, atau divisi perusahaan tanpa membocorkan catatan pribadi Anda.',
+        ? isEn
+          ? 'Internal group entries are strictly limited to invited active members signed in with Google.'
+          : 'Akses catatan internal grup dibatasi khusus bagi anggota aktif yang telah diundang dan masuk dengan akun Google.'
+        : isEn
+          ? 'Create dedicated spaces for project teams, families, running clubs, small businesses, or company divisions without exposing private logs.'
+          : 'Buat ruang terpisah untuk tim proyek, keluarga inti, komunitas lari, paguyuban UMKM, atau divisi perusahaan tanpa membocorkan catatan pribadi Anda.',
       crawlerSections: [
         {
-          heading: 'Isolasi Anggota & Peran Berjenjang',
-          body: 'Setiap grup mendukung peran Owner, Admin Grup, dan Member. Saat akses anggota dicabut, hak lihat timeline dan moderasi grup langsung terhenti.',
+          heading: isEn ? 'Member Isolation & Layered Roles' : 'Isolasi Anggota & Peran Berjenjang',
+          body: isEn
+            ? 'Each group supports Owner, Group Admin, and Member roles. Removing a member immediately revokes timeline and moderation access.'
+            : 'Setiap grup mendukung peran Owner, Admin Grup, dan Member. Saat akses anggota dicabut, hak lihat timeline dan moderasi grup langsung terhenti.',
         },
         {
-          heading: 'Bebas Nominal Finansial Privat',
-          body: 'Nominal pengeluaran dan pemasukan pribadi tetap berada di kalender masing-masing anggota dan tidak pernah bocor ke papan garis waktu grup.',
+          heading: isEn ? 'Private Financial Amounts Protected' : 'Bebas Nominal Finansial Privat',
+          body: isEn
+            ? 'Personal spending and income figures stay inside each member’s private calendar and never appear on group timelines.'
+            : 'Nominal pengeluaran dan pemasukan pribadi tetap berada di kalender masing-masing anggota dan tidak pernah bocor ke papan garis waktu grup.',
         },
       ],
     };
@@ -293,41 +331,57 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
       title: isEn
         ? 'Daily Journal & Finance Logging Guide — logs.my.id'
         : 'Panduan Mencatat Harian, Keuangan Rumah Tangga & UMKM | logs.my.id',
-      description:
-        'Pelajari cara memanfaatkan kalender 31 hari logs.my.id untuk mengatur belanja keluarga, kas warung UMKM, jadwal shift kerja, hingga catatan belajar mahasiswa.',
+      description: isEn
+        ? 'Learn how to use the 31-day calendar on logs.my.id for household budgets, small business cash flow, shift schedules, and study logs.'
+        : 'Pelajari cara memanfaatkan kalender 31 hari logs.my.id untuk mengatur belanja keluarga, kas warung UMKM, jadwal shift kerja, hingga catatan belajar mahasiswa.',
       ogType: 'article',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
       jsonLd: [
-        buildWebSiteSchema(),
+        buildWebSiteSchema(lang),
         buildOrganizationSchema(),
         buildBreadcrumbSchema(breadcrumbs),
         {
           '@context': 'https://schema.org',
           '@type': 'TechArticle',
-          headline: 'Panduan Praktis Pencatatan Harian & Keuangan 31 Hari di logs.my.id',
+          headline: isEn
+            ? 'Practical 31-Day Daily Logging & Finance Guide on logs.my.id'
+            : 'Panduan Praktis Pencatatan Harian & Keuangan 31 Hari di logs.my.id',
           url: `${SITE_ORIGIN}/panduan`,
-          inLanguage: 'id-ID',
+          inLanguage: isEn ? 'en-US' : 'id-ID',
           author: { '@type': 'Person', name: 'Andreas Wikan' },
           publisher: { '@type': 'Organization', name: SITE_NAME },
         },
       ],
-      crawlerHeading: 'Panduan Praktis Pencatatan Harian & Keuangan di logs.my.id',
-      crawlerLead:
-        'Contoh alur penggunaan nyata untuk rumah tangga, pemilik usaha kecil, pekerja kantoran, perawat shift, pekerja lepas, dan mahasiswa rantau.',
+      crawlerHeading: isEn
+        ? 'Practical Daily Logging & Finance Guide — logs.my.id'
+        : 'Panduan Praktis Pencatatan Harian & Keuangan di logs.my.id',
+      crawlerLead: isEn
+        ? 'Real-world workflows for households, small business owners, office workers, shift nurses, freelancers, and students.'
+        : 'Contoh alur penggunaan nyata untuk rumah tangga, pemilik usaha kecil, pekerja kantoran, perawat shift, pekerja lepas, dan mahasiswa rantau.',
       crawlerSections: [
         {
-          heading: '1. Alur Cepat 60 Detik Setiap Hari',
-          body: 'Pilih tanggal di kalender 31 hari, tentukan kategori inti atau kategori kustom, isi jam:menit otomatis, tambahkan nominal opsional bila terkait belanja atau pemasukan, lalu simpan secara privat.',
+          heading: isEn ? '1. 60-Second Daily Flow' : '1. Alur Cepat 60 Detik Setiap Hari',
+          body: isEn
+            ? 'Pick a date on the 31-day calendar, choose a core or custom category, keep or adjust the timestamp, add an optional amount for spending or income, and save privately.'
+            : 'Pilih tanggal di kalender 31 hari, tentukan kategori inti atau kategori kustom, isi jam:menit otomatis, tambahkan nominal opsional bila terkait belanja atau pemasukan, lalu simpan secara privat.',
         },
         {
-          heading: '2. Pemisahan Kas Rumah Tangga, UMKM & Pribadi',
-          body: 'Gunakan kategori kustom seperti Kulakan Bahan, Bensin Motor, atau Kebutuhan Anak agar laporan bulanan langsung membedakan pos pengeluaran dan pemasukan secara bersih.',
+          heading: isEn
+            ? '2. Separating Household, Business & Personal Logs'
+            : '2. Pemisahan Kas Rumah Tangga, UMKM & Pribadi',
+          body: isEn
+            ? 'Use custom categories like Inventory Restock, Fuel, or Family Needs so monthly summaries separate expenses and income cleanly.'
+            : 'Gunakan kategori kustom seperti Kulakan Bahan, Bensin Motor, atau Kebutuhan Anak agar laporan bulanan langsung membedakan pos pengeluaran dan pemasukan secara bersih.',
         },
         {
-          heading: '3. Kontrol Privasi & Cadangan JSON/CSV',
-          body: 'Semua akun baru bersifat privat secara default. Anda dapat mengekspor seluruh catatan ke JSON atau CSV kapan saja sebagai arsip jangka panjang.',
+          heading: isEn
+            ? '3. Privacy Controls & JSON/CSV Backups'
+            : '3. Kontrol Privasi & Cadangan JSON/CSV',
+          body: isEn
+            ? 'Every new account is private by default. Export all entries to JSON or CSV anytime for long-term archiving.'
+            : 'Semua akun baru bersifat privat secara default. Anda dapat mengekspor seluruh catatan ke JSON atau CSV kapan saja sebagai arsip jangka panjang.',
         },
       ],
     };
@@ -344,21 +398,25 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
       title: isEn
         ? 'Frequently Asked Questions (FAQ) — logs.my.id'
         : 'Tanya Jawab (FAQ) Privasi, Kalender & Fitur — logs.my.id',
-      description:
-        'Jawaban lengkap seputar cara kerja kalender 31 hari logs.my.id, keamanan login Google, privasi data pribadi, moderasi /gariswaktu, dan ekspor CSV/JSON.',
+      description: isEn
+        ? 'Complete answers on how the 31-day calendar works on logs.my.id, Google Sign-In security, privacy defaults, /gariswaktu moderation, and CSV/JSON export.'
+        : 'Jawaban lengkap seputar cara kerja kalender 31 hari logs.my.id, keamanan login Google, privasi data pribadi, moderasi /gariswaktu, dan ekspor CSV/JSON.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
       jsonLd: [
-        buildWebSiteSchema(),
+        buildWebSiteSchema(lang),
         buildOrganizationSchema(),
         buildBreadcrumbSchema(breadcrumbs),
         buildFaqSchema(faqList),
       ],
-      crawlerHeading: 'Pertanyaan yang Sering Diajukan (FAQ) — logs.my.id',
-      crawlerLead:
-        'Informasi ringkas mengenai privasi bawaan, kontrol halaman publik /@username, ruang kolaborasi /grup, serta portabilitas data.',
+      crawlerHeading: isEn
+        ? 'Frequently Asked Questions (FAQ) — logs.my.id'
+        : 'Pertanyaan yang Sering Diajukan (FAQ) — logs.my.id',
+      crawlerLead: isEn
+        ? 'Quick details about default privacy, /@username public controls, /grup workspaces, and data portability.'
+        : 'Informasi ringkas mengenai privasi bawaan, kontrol halaman publik /@username, ruang kolaborasi /grup, serta portabilitas data.',
       crawlerSections: faqList.map((f) => ({ heading: f.question, body: f.answer })),
     };
   }
@@ -366,25 +424,33 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
   if (clean === '/setup') {
     const breadcrumbs: BreadcrumbItem[] = [
       { name: isEn ? 'Home' : 'Beranda', path: '/' },
-      { name: 'Panduan Setup D1', path: '/setup' },
+      { name: isEn ? 'D1 Setup Guide' : 'Panduan Setup D1', path: '/setup' },
     ];
     return {
       canonicalPath: '/setup',
-      title: 'Panduan Setup Cloudflare D1, Worker & Google OAuth — logs.my.id',
-      description:
-        'Dokumentasi teknis instalasi logs.my.id menggunakan Cloudflare Worker, database D1 SQLite, Google Identity Services, dan Turnstile anti-spam.',
+      title: isEn
+        ? 'Cloudflare D1, Worker & Google OAuth Setup Guide — logs.my.id'
+        : 'Panduan Setup Cloudflare D1, Worker & Google OAuth — logs.my.id',
+      description: isEn
+        ? 'Technical deployment documentation for logs.my.id using Cloudflare Workers, D1 SQLite database, Google Identity Services, and Turnstile protection.'
+        : 'Dokumentasi teknis instalasi logs.my.id menggunakan Cloudflare Worker, database D1 SQLite, Google Identity Services, dan Turnstile anti-spam.',
       ogType: 'article',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
-      jsonLd: [buildWebSiteSchema(), buildBreadcrumbSchema(breadcrumbs)],
-      crawlerHeading: 'Panduan Setup Cloudflare D1 & Google OAuth — logs.my.id',
-      crawlerLead:
-        'Berkas konfigurasi wrangler.toml, skema tabel SQLite D1, dan daftar secret yang diperlukan untuk menjalankan logs.my.id di jaringan edge Cloudflare.',
+      jsonLd: [buildWebSiteSchema(lang), buildBreadcrumbSchema(breadcrumbs)],
+      crawlerHeading: isEn
+        ? 'Cloudflare D1 & Google OAuth Setup Guide — logs.my.id'
+        : 'Panduan Setup Cloudflare D1 & Google OAuth — logs.my.id',
+      crawlerLead: isEn
+        ? 'wrangler.toml configuration, D1 SQLite schema tables, and required secrets for running logs.my.id on Cloudflare edge.'
+        : 'Berkas konfigurasi wrangler.toml, skema tabel SQLite D1, dan daftar secret yang diperlukan untuk menjalankan logs.my.id di jaringan edge Cloudflare.',
       crawlerSections: [
         {
-          heading: 'Arsitektur Cloudflare Worker + D1',
-          body: 'Menggunakan database SQLite terdistribusi Cloudflare D1 dengan query terparameter serta proteksi sesi HttpOnly dan Cloudflare Turnstile.',
+          heading: isEn ? 'Cloudflare Worker + D1 Architecture' : 'Arsitektur Cloudflare Worker + D1',
+          body: isEn
+            ? 'Built on Cloudflare D1 distributed SQLite with parameterized queries, HttpOnly session security, and Cloudflare Turnstile.'
+            : 'Menggunakan database SQLite terdistribusi Cloudflare D1 dengan query terparameter serta proteksi sesi HttpOnly dan Cloudflare Turnstile.',
         },
       ],
     };
@@ -397,9 +463,12 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     ];
     return {
       canonicalPath: '/tentang',
-      title: 'Tentang logs.my.id — Misi & Arsitek Utama Andreas Wikan',
-      description:
-        'Mengenal visi logs.my.id sebagai jurnal harian dan pencatat keuangan kalender 31 hari yang tenang, privat secara bawaan, dan dirancang oleh Andreas Wikan.',
+      title: isEn
+        ? 'About logs.my.id — Mission & Principal Architect Andreas Wikan'
+        : 'Tentang logs.my.id — Misi & Arsitek Utama Andreas Wikan',
+      description: isEn
+        ? 'Discover the mission behind logs.my.id as a calm 31-day calendar daily journal and expense tracker, private by default and designed by Andreas Wikan.'
+        : 'Mengenal visi logs.my.id sebagai jurnal harian dan pencatat keuangan kalender 31 hari yang tenang, privat secara bawaan, dan dirancang oleh Andreas Wikan.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
@@ -409,18 +478,21 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
         {
           '@context': 'https://schema.org',
           '@type': 'AboutPage',
-          name: 'Tentang logs.my.id',
+          name: isEn ? 'About logs.my.id' : 'Tentang logs.my.id',
           url: `${SITE_ORIGIN}/tentang`,
         },
         buildBreadcrumbSchema(breadcrumbs),
       ],
-      crawlerHeading: 'Tentang logs.my.id',
-      crawlerLead:
-        'Aplikasi pencatatan harian berbasis kalender 31 hari dengan timeline jam:menit dan kendali privasi terpisah, dikelola oleh Andreas Wikan.',
+      crawlerHeading: isEn ? 'About logs.my.id' : 'Tentang logs.my.id',
+      crawlerLead: isEn
+        ? 'A 31-day calendar daily logging app with hour:minute timelines and independent privacy toggles, maintained by Andreas Wikan.'
+        : 'Aplikasi pencatatan harian berbasis kalender 31 hari dengan timeline jam:menit dan kendali privasi terpisah, dikelola oleh Andreas Wikan.',
       crawlerSections: [
         {
-          heading: 'Prinsip Desain Privat & Ringan',
-          body: 'Setiap akun baru bersifat privat secara bawaan, tidak menyimpan kata sandi tambahan, dan memberi kebebasan penuh mengekspor JSON/CSV maupun menghapus akun.',
+          heading: isEn ? 'Private & Lightweight Design Principles' : 'Prinsip Desain Privat & Ringan',
+          body: isEn
+            ? 'New accounts default to private, require no extra passwords, and grant full freedom to export JSON/CSV or delete accounts permanently.'
+            : 'Setiap akun baru bersifat privat secara bawaan, tidak menyimpan kata sandi tambahan, dan memberi kebebasan penuh mengekspor JSON/CSV maupun menghapus akun.',
         },
       ],
     };
@@ -433,9 +505,12 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     ];
     return {
       canonicalPath: '/kontak',
-      title: 'Kontak Resmi & Dukungan Pengguna — logs.my.id',
-      description:
-        'Hubungi pengelola logs.my.id melalui email admin@logs.my.id untuk bantuan akun Google, permintaan ekspor/penghapusan data, atau pelaporan penyalahgunaan.',
+      title: isEn
+        ? 'Official Contact & User Support — logs.my.id'
+        : 'Kontak Resmi & Dukungan Pengguna — logs.my.id',
+      description: isEn
+        ? 'Contact the logs.my.id team via admin@logs.my.id for Google account assistance, data export/deletion requests, or abuse reports.'
+        : 'Hubungi pengelola logs.my.id melalui email admin@logs.my.id untuk bantuan akun Google, permintaan ekspor/penghapusan data, atau pelaporan penyalahgunaan.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
@@ -445,14 +520,15 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
         {
           '@context': 'https://schema.org',
           '@type': 'ContactPage',
-          name: 'Kontak Resmi logs.my.id',
+          name: isEn ? 'Official Contact — logs.my.id' : 'Kontak Resmi logs.my.id',
           url: `${SITE_ORIGIN}/kontak`,
         },
         buildBreadcrumbSchema(breadcrumbs),
       ],
-      crawlerHeading: 'Hubungi Tim logs.my.id',
-      crawlerLead:
-        'Kanal dukungan resmi melalui email admin@logs.my.id (Senin–Jumat 09.00–17.00 WIB) untuk pertanyaan akun, privasi, maupun pelaporan konten.',
+      crawlerHeading: isEn ? 'Contact logs.my.id' : 'Hubungi Tim logs.my.id',
+      crawlerLead: isEn
+        ? 'Official support channel via admin@logs.my.id (Mon–Fri 09:00–17:00 WIB) for account help, privacy inquiries, or content reports.'
+        : 'Kanal dukungan resmi melalui email admin@logs.my.id (Senin–Jumat 09.00–17.00 WIB) untuk pertanyaan akun, privasi, maupun pelaporan konten.',
       crawlerSections: [],
     };
   }
@@ -464,21 +540,27 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     ];
     return {
       canonicalPath: '/privasi',
-      title: 'Kebijakan Privasi & Perlindungan Data — logs.my.id',
-      description:
-        'Transparansi pemrosesan data Google Sign-In, penyimpanan catatan di Cloudflare D1, pembatasan IP ter-hash sesuai UU PDP, serta pengaturan cookie Google AdSense.',
+      title: isEn
+        ? 'Privacy Policy & Data Protection — logs.my.id'
+        : 'Kebijakan Privasi & Perlindungan Data — logs.my.id',
+      description: isEn
+        ? 'Transparent explanation of Google Sign-In data processing, Cloudflare D1 storage, hashed IP rate limiting, and privacy controls on logs.my.id.'
+        : 'Transparansi pemrosesan data Google Sign-In, penyimpanan catatan di Cloudflare D1, pembatasan IP ter-hash sesuai UU PDP, serta pengaturan cookie Google AdSense.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
       jsonLd: [buildOrganizationSchema(), buildBreadcrumbSchema(breadcrumbs)],
-      crawlerHeading: 'Kebijakan Privasi logs.my.id',
-      crawlerLead:
-        'Penjelasan transparan mengenai data yang diproses saat menggunakan logs.my.id, login Google, keamanan Turnstile, dan kontrol visibilitas privat/publik.',
+      crawlerHeading: isEn ? 'Privacy Policy — logs.my.id' : 'Kebijakan Privasi logs.my.id',
+      crawlerLead: isEn
+        ? 'Clear breakdown of data processed when using logs.my.id, Google login, Turnstile security, and private/public visibility controls.'
+        : 'Penjelasan transparan mengenai data yang diproses saat menggunakan logs.my.id, login Google, keamanan Turnstile, dan kontrol visibilitas privat/publik.',
       crawlerSections: [
         {
-          heading: 'Kepatuhan UU PDP & Minimasi Data',
-          body: 'Alamat IP mentah tidak pernah disimpan permanen. Pembatasan anti-spam hanya menyimpan ringkasan HMAC-SHA256 atas prefix jaringan dan kontrol privasi ditegakkan di sisi server.',
+          heading: isEn ? 'Data Minimization & PDP Compliance' : 'Kepatuhan UU PDP & Minimasi Data',
+          body: isEn
+            ? 'Raw IP addresses are never stored permanently. Anti-spam checks store only HMAC-SHA256 network prefix hashes and privacy rules are enforced server-side.'
+            : 'Alamat IP mentah tidak pernah disimpan permanen. Pembatasan anti-spam hanya menyimpan ringkasan HMAC-SHA256 atas prefix jaringan dan kontrol privasi ditegakkan di sisi server.',
         },
       ],
     };
@@ -491,17 +573,21 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     ];
     return {
       canonicalPath: '/ketentuan',
-      title: 'Syarat & Ketentuan Penggunaan Layanan — logs.my.id',
-      description:
-        'Ketentuan resmi penggunaan aplikasi catatan harian logs.my.id, aturan halaman publik /@username, hak kepemilikan catatan pengguna, dan kebijakan anti-spam.',
+      title: isEn
+        ? 'Terms of Service — logs.my.id'
+        : 'Syarat & Ketentuan Penggunaan Layanan — logs.my.id',
+      description: isEn
+        ? 'Official terms of service for logs.my.id, public /@username page rules, user data ownership, and anti-spam policies.'
+        : 'Ketentuan resmi penggunaan aplikasi catatan harian logs.my.id, aturan halaman publik /@username, hak kepemilikan catatan pengguna, dan kebijakan anti-spam.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
       jsonLd: [buildOrganizationSchema(), buildBreadcrumbSchema(breadcrumbs)],
-      crawlerHeading: 'Syarat & Ketentuan Layanan logs.my.id',
-      crawlerLead:
-        'Pengguna tetap memegang hak penuh atas catatan pribadinya dan wajib menjaga halaman publik bebas dari spam, penipuan, maupun pelanggaran hukum.',
+      crawlerHeading: isEn ? 'Terms of Service — logs.my.id' : 'Syarat & Ketentuan Layanan logs.my.id',
+      crawlerLead: isEn
+        ? 'Users retain full ownership of their personal entries and agree to keep any optional public pages free of spam, fraud, or unlawful content.'
+        : 'Pengguna tetap memegang hak penuh atas catatan pribadinya dan wajib menjaga halaman publik bebas dari spam, penipuan, maupun pelanggaran hukum.',
       crawlerSections: [],
     };
   }
@@ -513,17 +599,21 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     ];
     return {
       canonicalPath: '/disclaimer',
-      title: 'Disclaimer & Batasan Tanggung Jawab — logs.my.id',
-      description:
-        'Penafian resmi terkait sifat catatan pribadi keuangan maupun kesehatan pada logs.my.id serta batasan tanggung jawab atas konten publik pengguna.',
+      title: isEn
+        ? 'Disclaimer & Limitation of Liability — logs.my.id'
+        : 'Disclaimer & Batasan Tanggung Jawab — logs.my.id',
+      description: isEn
+        ? 'Official disclaimer regarding personal financial and health journal entries on logs.my.id and user-published content.'
+        : 'Penafian resmi terkait sifat catatan pribadi keuangan maupun kesehatan pada logs.my.id serta batasan tanggung jawab atas konten publik pengguna.',
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
       jsonLd: [buildOrganizationSchema(), buildBreadcrumbSchema(breadcrumbs)],
-      crawlerHeading: 'Disclaimer (Penafian) logs.my.id',
-      crawlerLead:
-        'logs.my.id merupakan alat bantu pencatatan harian pribadi dan bukan pengganti nasihat medis, hukum, atau konsultasi keuangan profesional.',
+      crawlerHeading: isEn ? 'Disclaimer — logs.my.id' : 'Disclaimer (Penafian) logs.my.id',
+      crawlerLead: isEn
+        ? 'logs.my.id is a personal daily logging tool and does not replace professional medical, legal, or financial advice.'
+        : 'logs.my.id merupakan alat bantu pencatatan harian pribadi dan bukan pengganti nasihat medis, hukum, atau konsultasi keuangan profesional.',
       crawlerSections: [],
     };
   }
@@ -537,16 +627,23 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     ];
     return {
       canonicalPath: `/@${handle}`,
-      title: `@${handle} — Kalender & Catatan Publik | logs.my.id`,
-      description: `Halaman kalender publik opsional milik @${handle} di logs.my.id. Nominal keuangan dan catatan sensitif hanya tampil apabila diizinkan pemilik akun.`,
+      title: isEn
+        ? `@${handle} — Public Calendar & Logs | logs.my.id`
+        : `@${handle} — Kalender & Catatan Publik | logs.my.id`,
+      description: isEn
+        ? `Optional public calendar page for @${handle} on logs.my.id. Financial amounts and sensitive notes are only shown if explicitly enabled by the account owner.`
+        : `Halaman kalender publik opsional milik @${handle} di logs.my.id. Nominal keuangan dan catatan sensitif hanya tampil apabila diizinkan pemilik akun.`,
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       robots: 'index, follow',
       breadcrumbs,
-      jsonLd: [buildWebSiteSchema(), buildBreadcrumbSchema(breadcrumbs)],
-      crawlerHeading: `Halaman Kalender @${handle} — logs.my.id`,
-      crawlerLead:
-        'Visibilitas kalender, catatan timeline, nominal uang, dan kategori khusus dikendalikan penuh oleh pemilik akun di sisi server.',
+      jsonLd: [buildWebSiteSchema(lang), buildBreadcrumbSchema(breadcrumbs)],
+      crawlerHeading: isEn
+        ? `@${handle} Calendar Page — logs.my.id`
+        : `Halaman Kalender @${handle} — logs.my.id`,
+      crawlerLead: isEn
+        ? 'Calendar visibility, timeline notes, amounts, and custom categories are strictly controlled server-side by the account owner.'
+        : 'Visibilitas kalender, catatan timeline, nominal uang, dan kategori khusus dikendalikan penuh oleh pemilik akun di sisi server.',
       crawlerSections: [],
     };
   }
@@ -566,27 +663,40 @@ export function resolveRouteSeo(rawPathname: string, lang: 'id' | 'en' = 'id'): 
     robots: 'index, follow',
     breadcrumbs: homeBreadcrumbs,
     jsonLd: [
-      buildWebSiteSchema(),
-      buildWebAppSchema(),
+      buildWebSiteSchema(lang),
+      buildWebAppSchema(lang),
       buildOrganizationSchema(),
       buildBreadcrumbSchema(homeBreadcrumbs),
       buildFaqSchema(isEn ? CORE_FAQ_ITEMS_EN : CORE_FAQ_ITEMS_ID),
     ],
-    crawlerHeading: 'logs.my.id — Catatan Harian & Keuangan Kalender 31 Hari',
-    crawlerLead:
-      'Catat aktivitas makan, minum, belanja, uang masuk, siklus menstrual, pekerjaan, olahraga, hingga diary pribadi dalam satu tampilan kalender 31 hari lengkap dengan jam:menit.',
+    crawlerHeading: isEn
+      ? 'logs.my.id — Daily Journal & 31-Day Calendar Diary'
+      : 'logs.my.id — Catatan Harian & Keuangan Kalender 31 Hari',
+    crawlerLead: isEn
+      ? 'Log meals, drinks, spending, income, menstrual cycles, work, workouts, and private diary notes on a 31-day calendar with exact timestamps.'
+      : 'Catat aktivitas makan, minum, belanja, uang masuk, siklus menstrual, pekerjaan, olahraga, hingga diary pribadi dalam satu tampilan kalender 31 hari lengkap dengan jam:menit.',
     crawlerSections: [
       {
-        heading: 'Privat Secara Bawaan & Tanpa Kuota Tersembunyi',
-        body: 'Setiap akun baru dimulai dalam mode privat. Tanpa tombol like, tanpa view count, dan tanpa iklan di ruang catatan pribadi. Cadangkan data ke format JSON atau CSV kapan saja.',
+        heading: isEn
+          ? 'Private by Default & No Hidden Quotas'
+          : 'Privat Secara Bawaan & Tanpa Kuota Tersembunyi',
+        body: isEn
+          ? 'Every new account starts in private mode. No likes, no view counts, and no ads inside your private workspace. Back up to JSON or CSV anytime.'
+          : 'Setiap akun baru dimulai dalam mode privat. Tanpa tombol like, tanpa view count, dan tanpa iklan di ruang catatan pribadi. Cadangkan data ke format JSON atau CSV kapan saja.',
       },
       {
-        heading: 'Garis Waktu Anonim & Ruang Grup Tertutup',
-        body: 'Jelajahi refleksi harian anonim di /gariswaktu atau bentuk ruang tim, keluarga, kantor, dan komunitas tertutup melalui /grup.',
+        heading: isEn
+          ? 'Anonymous Timeline & Closed Group Spaces'
+          : 'Garis Waktu Anonim & Ruang Grup Tertutup',
+        body: isEn
+          ? 'Explore anonymous daily reflections on /gariswaktu or create closed spaces for teams, families, offices, and communities via /grup.'
+          : 'Jelajahi refleksi harian anonim di /gariswaktu atau bentuk ruang tim, keluarga, kantor, dan komunitas tertutup melalui /grup.',
       },
       {
-        heading: 'Pelajari Panduan & Tanya Jawab',
-        body: 'Baca /panduan untuk contoh pencatatan rumah tangga, UMKM, karyawan shift, hingga mahasiswa rantau, atau buka /faq untuk detail keamanan dan privasi.',
+        heading: isEn ? 'Read Guides & FAQ' : 'Pelajari Panduan & Tanya Jawab',
+        body: isEn
+          ? 'Visit /panduan for practical workflows across households, small businesses, shift workers, and students, or open /faq for security & privacy details.'
+          : 'Baca /panduan untuk contoh pencatatan rumah tangga, UMKM, karyawan shift, hingga mahasiswa rantau, atau buka /faq untuk detail keamanan dan privasi.',
       },
     ],
   };
@@ -616,16 +726,17 @@ function safeJsonLdSerialize(schema: Record<string, unknown>): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-export function renderCrawlerRootFallback(meta: RouteSeoMeta): string {
+export function renderCrawlerRootFallback(meta: RouteSeoMeta, lang: 'id' | 'en' = 'id'): string {
+  const isEn = lang === 'en';
   const navLinks = [
-    ['/', 'Beranda'],
-    ['/gariswaktu', 'Garis Waktu'],
-    ['/grup', 'Grup'],
-    ['/panduan', 'Panduan'],
+    ['/', isEn ? 'Home' : 'Beranda'],
+    ['/gariswaktu', isEn ? 'Timeline' : 'Garis Waktu'],
+    ['/grup', isEn ? 'Groups' : 'Grup'],
+    ['/panduan', isEn ? 'Guide' : 'Panduan'],
     ['/faq', 'FAQ'],
-    ['/tentang', 'Tentang Kami'],
-    ['/privasi', 'Privasi'],
-    ['/kontak', 'Kontak'],
+    ['/tentang', isEn ? 'About' : 'Tentang Kami'],
+    ['/privasi', isEn ? 'Privacy' : 'Privasi'],
+    ['/kontak', isEn ? 'Contact' : 'Kontak'],
   ]
     .map(([href, label]) => `<a href="${href}">${escapeHtmlText(label)}</a>`)
     .join(' · ');
@@ -637,15 +748,20 @@ export function renderCrawlerRootFallback(meta: RouteSeoMeta): string {
     )
     .join('');
 
-  return `<main data-ssr-preview="true" style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;line-height:1.6"><header><p><strong>logs.my.id</strong></p><nav aria-label="Navigasi utama">${navLinks}</nav></header><article><h1>${escapeHtmlText(meta.crawlerHeading)}</h1><p>${escapeHtmlText(meta.crawlerLead)}</p>${sectionsHtml}</article></main>`;
+  return `<main data-ssr-preview="true" style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;line-height:1.6"><header><p><strong>logs.my.id</strong></p><nav aria-label="${isEn ? 'Primary navigation' : 'Navigasi utama'}">${navLinks}</nav></header><article><h1>${escapeHtmlText(meta.crawlerHeading)}</h1><p>${escapeHtmlText(meta.crawlerLead)}</p>${sectionsHtml}</article></main>`;
 }
 
 export function injectSeoIntoHtml(
   htmlTemplate: string,
   rawPathname: string,
-  options?: { dynamicProfile?: { username: string; displayName: string; bio: string; isPublic: boolean } | null },
+  options?: {
+    lang?: 'id' | 'en';
+    dynamicProfile?: { username: string; displayName: string; bio: string; isPublic: boolean } | null;
+  },
 ): string {
-  let meta = resolveRouteSeo(rawPathname, 'id');
+  const lang = options?.lang === 'en' ? 'en' : 'id';
+  const isEn = lang === 'en';
+  let meta = resolveRouteSeo(rawPathname, lang);
 
   // Safe optional override ONLY when a public profile explicitly opted in; never expose private entries/emails/amounts
   if (options?.dynamicProfile) {
@@ -654,22 +770,38 @@ export function injectSeoIntoHtml(
       meta = {
         ...meta,
         robots: 'noindex, nofollow',
-        title: `@${p.username} — Profil Privat | logs.my.id`,
-        description: 'Halaman kalender dan catatan akun ini diatur privat oleh pemiliknya.',
-        crawlerHeading: `Akun @${p.username} Bersifat Privat`,
-        crawlerLead: 'Pemilik akun menjaga seluruh catatan tetap privat.',
+        title: isEn
+          ? `@${p.username} — Private Profile | logs.my.id`
+          : `@${p.username} — Profil Privat | logs.my.id`,
+        description: isEn
+          ? 'This calendar and journal page is set to private by its owner.'
+          : 'Halaman kalender dan catatan akun ini diatur privat oleh pemiliknya.',
+        crawlerHeading: isEn
+          ? `Account @${p.username} Is Private`
+          : `Akun @${p.username} Bersifat Privat`,
+        crawlerLead: isEn
+          ? 'The account owner keeps all entries private.'
+          : 'Pemilik akun menjaga seluruh catatan tetap privat.',
         crawlerSections: [],
       };
     } else {
       const safeBio = p.bio
-        ? `${p.bio.slice(0, 115)} — Catatan kalender publik @${p.username} di logs.my.id.`
-        : `Halaman kalender & aktivitas publik @${p.username} (${p.displayName || p.username}) di logs.my.id.`;
+        ? isEn
+          ? `${p.bio.slice(0, 115)} — Public calendar logs of @${p.username} on logs.my.id.`
+          : `${p.bio.slice(0, 115)} — Catatan kalender publik @${p.username} di logs.my.id.`
+        : isEn
+          ? `Public calendar & activity page for @${p.username} (${p.displayName || p.username}) on logs.my.id.`
+          : `Halaman kalender & aktivitas publik @${p.username} (${p.displayName || p.username}) di logs.my.id.`;
       meta = {
         ...meta,
         title: `${p.displayName || '@' + p.username} (@${p.username}) — logs.my.id`,
         description: safeBio,
         crawlerHeading: `${p.displayName || '@' + p.username} (@${p.username})`,
-        crawlerLead: p.bio || 'Kalender aktivitas publik yang dibagikan secara sukarela oleh pemilik akun.',
+        crawlerLead:
+          p.bio ||
+          (isEn
+            ? 'Public activity calendar shared voluntarily by the account owner.'
+            : 'Kalender aktivitas publik yang dibagikan secara sukarela oleh pemilik akun.'),
       };
     }
   }
@@ -682,7 +814,7 @@ export function injectSeoIntoHtml(
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
     `<meta property="og:type" content="${escapeHtmlAttr(meta.ogType)}" />`,
     `<meta property="og:site_name" content="${SITE_NAME}" />`,
-    `<meta property="og:locale" content="id_ID" />`,
+    `<meta property="og:locale" content="${isEn ? 'en_US' : 'id_ID'}" />`,
     `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(meta.title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(meta.description)}" />`,
@@ -711,7 +843,7 @@ export function injectSeoIntoHtml(
 
   out = out.replace('</head>', () => `    ${headTags}\n  </head>`);
 
-  const fallbackHtml = renderCrawlerRootFallback(meta);
+  const fallbackHtml = renderCrawlerRootFallback(meta, lang);
   out = out.replace(/<div id="root"><\/div>/i, () => `<div id="root">${fallbackHtml}</div>`);
   return out;
 }

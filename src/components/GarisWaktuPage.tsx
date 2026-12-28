@@ -15,10 +15,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { UserProfile } from '../types';
-import { getCategoryMeta } from '../utils/diaryHelpers';
+import type { BuiltInCategory, UiLang, UserProfile } from '../types';
+import { CAT_META, getCategoryMeta } from '../utils/diaryHelpers';
 import {
-  REPORT_REASON_OPTIONS,
+  getReportReasonOptions,
+  localizeCoarseDateLabel,
   type AdminTimelineComment,
   type CommentAdminStatus,
   type InboxTimelineComment,
@@ -35,6 +36,7 @@ interface GarisWaktuPageProps {
   authToken: string;
   initialScope?: TimelineScope;
   initialTenantSlug?: string;
+  lang?: UiLang;
   onNavigate: (path: string) => void;
   onRequestDemoLogin: () => void;
   onBack: () => void;
@@ -43,15 +45,27 @@ interface GarisWaktuPageProps {
 type PageTab = 'timeline' | 'inbox' | 'moderation';
 type FeedViewMode = 'entries' | 'days';
 
-const SCOPE_LABELS: Record<TimelineScope, string> = {
+const SCOPE_LABELS_ID: Record<TimelineScope, string> = {
   public: 'Publik',
   friends: 'Teman',
   tenant: 'Grup',
 };
 
-const ACTOR_SCOPE_LABELS: Record<ModerationActorScope, string> = {
+const SCOPE_LABELS_EN: Record<TimelineScope, string> = {
+  public: 'Public',
+  friends: 'Friends',
+  tenant: 'Groups',
+};
+
+const ACTOR_SCOPE_LABELS_ID: Record<ModerationActorScope, string> = {
   founder_admin: 'founder_admin',
   tenant_admin: 'admin_grup',
+  entry_owner: 'entry_owner',
+};
+
+const ACTOR_SCOPE_LABELS_EN: Record<ModerationActorScope, string> = {
+  founder_admin: 'founder_admin',
+  tenant_admin: 'group_admin',
   entry_owner: 'entry_owner',
 };
 
@@ -62,10 +76,10 @@ const ADMIN_STATUS_BADGE: Record<CommentAdminStatus, string> = {
   hidden: 'bg-slate-100 text-slate-700 border-slate-300',
 };
 
-function formatDateTimeShort(epochSec: number | null | undefined): string {
+function formatDateTimeShort(epochSec: number | null | undefined, lang: UiLang = 'id'): string {
   if (!epochSec) return '-';
   try {
-    return new Date(epochSec * 1000).toLocaleString('id-ID', {
+    return new Date(epochSec * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -76,16 +90,23 @@ function formatDateTimeShort(epochSec: number | null | undefined): string {
   }
 }
 
-function formatRelativeTimeId(epochSec: number | null | undefined): string {
+function formatRelativeTime(epochSec: number | null | undefined, lang: UiLang = 'id'): string {
   if (!epochSec) return '';
+  const isEn = lang === 'en';
   const diffSec = Math.max(0, Math.floor(Date.now() / 1000) - epochSec);
-  if (diffSec < 60) return 'Baru saja';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} mnt lalu`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} jam lalu`;
+  if (diffSec < 60) return isEn ? 'Just now' : 'Baru saja';
+  if (diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60);
+    return isEn ? `${mins} min ago` : `${mins} mnt lalu`;
+  }
+  if (diffSec < 86400) {
+    const hrs = Math.floor(diffSec / 3600);
+    return isEn ? `${hrs} hr ago` : `${hrs} jam lalu`;
+  }
   const days = Math.floor(diffSec / 86400);
-  if (days === 1) return 'Kemarin';
-  if (days < 7) return `${days} hari lalu`;
-  return formatDateTimeShort(epochSec);
+  if (days === 1) return isEn ? 'Yesterday' : 'Kemarin';
+  if (days < 7) return isEn ? `${days} days ago` : `${days} hari lalu`;
+  return formatDateTimeShort(epochSec, lang);
 }
 
 export function GarisWaktuPage({
@@ -93,10 +114,25 @@ export function GarisWaktuPage({
   authToken,
   initialScope = 'public',
   initialTenantSlug = '',
+  lang = 'id',
   onNavigate,
   onRequestDemoLogin,
   onBack,
 }: GarisWaktuPageProps) {
+  const isEn = lang === 'en';
+  const scopeLabels = isEn ? SCOPE_LABELS_EN : SCOPE_LABELS_ID;
+  const actorScopeLabels = isEn ? ACTOR_SCOPE_LABELS_EN : ACTOR_SCOPE_LABELS_ID;
+  const reportReasonOptions = getReportReasonOptions(lang);
+
+  const formatCatLabel = useCallback(
+    (category: string, serverLabel: string) => {
+      if (!isEn) return serverLabel;
+      const meta = CAT_META[category as BuiltInCategory];
+      return meta ? meta.enLabel : serverLabel;
+    },
+    [isEn],
+  );
+
   const [tab, setTab] = useState<PageTab>('timeline');
   const [feedView, setFeedView] = useState<FeedViewMode>('entries');
   const [scope, setScope] = useState<TimelineScope>(initialScope);
@@ -205,16 +241,16 @@ export function GarisWaktuPage({
       };
       if (!res.ok) {
         setCards([]);
-        setFeedError(data.error || 'Gagal memuat garis waktu.');
+        setFeedError(data.error || (isEn ? 'Failed to load timeline.' : 'Gagal memuat garis waktu.'));
         return;
       }
       setCards(data.cards || []);
     } catch {
-      setFeedError('Gagal menghubungi server.');
+      setFeedError(isEn ? 'Unable to reach server.' : 'Gagal menghubungi server.');
     } finally {
       setLoadingFeed(false);
     }
-  }, [scope, selectedTenantSlug, authHeaders]);
+  }, [scope, selectedTenantSlug, authHeaders, isEn]);
 
   useEffect(() => {
     if (tab === 'timeline') void loadFeed();
@@ -241,7 +277,7 @@ export function GarisWaktuPage({
         if (!res.ok) {
           setCommentErrorMap((prev) => ({
             ...prev,
-            [cardId]: data.error || 'Gagal memuat komentar.',
+            [cardId]: data.error || (isEn ? 'Failed to load comments.' : 'Gagal memuat komentar.'),
           }));
           return;
         }
@@ -255,7 +291,7 @@ export function GarisWaktuPage({
         setCommentsLoadingMap((prev) => ({ ...prev, [cardId]: false }));
       }
     },
-    [authHeaders],
+    [authHeaders, isEn],
   );
 
   const toggleComments = (cardId: number) => {
@@ -270,7 +306,10 @@ export function GarisWaktuPage({
     e.preventDefault();
     const bodyText = (commentDraftMap[cardId] || '').trim();
     if (!bodyText) {
-      setCommentErrorMap((prev) => ({ ...prev, [cardId]: 'Isi komentar tidak boleh kosong.' }));
+      setCommentErrorMap((prev) => ({
+        ...prev,
+        [cardId]: isEn ? 'Comment cannot be empty.' : 'Isi komentar tidak boleh kosong.',
+      }));
       return;
     }
     setCommentSubmittingMap((prev) => ({ ...prev, [cardId]: true }));
@@ -292,7 +331,7 @@ export function GarisWaktuPage({
       if (!res.ok) {
         setCommentErrorMap((prev) => ({
           ...prev,
-          [cardId]: data.error || 'Gagal mengirim komentar.',
+          [cardId]: data.error || (isEn ? 'Failed to send comment.' : 'Gagal mengirim komentar.'),
         }));
         return;
       }
@@ -302,7 +341,9 @@ export function GarisWaktuPage({
         ...prev,
         [cardId]:
           data.message ||
-          'Komentar dikirim. Menunggu persetujuan admin atau publikasi pemilik entry.',
+          (isEn
+            ? 'Comment sent. Waiting for admin approval and entry owner publish.'
+            : 'Komentar dikirim. Menunggu persetujuan admin atau publikasi pemilik entry.'),
       }));
     } finally {
       setCommentSubmittingMap((prev) => ({ ...prev, [cardId]: false }));
@@ -323,13 +364,22 @@ export function GarisWaktuPage({
         error?: string;
       };
       if (!res.ok) {
-        setReportedMap((prev) => ({ ...prev, [cardId]: data.error || 'Gagal melapor.' }));
+        setReportedMap((prev) => ({
+          ...prev,
+          [cardId]: data.error || (isEn ? 'Failed to submit report.' : 'Gagal melapor.'),
+        }));
       } else if (data.hidden) {
         setCards((prev) => prev.filter((c) => c.id !== cardId));
       } else if (data.already_reported) {
-        setReportedMap((prev) => ({ ...prev, [cardId]: 'Sudah dilaporkan.' }));
+        setReportedMap((prev) => ({
+          ...prev,
+          [cardId]: isEn ? 'Already reported.' : 'Sudah dilaporkan.',
+        }));
       } else {
-        setReportedMap((prev) => ({ ...prev, [cardId]: 'Laporan dicatat.' }));
+        setReportedMap((prev) => ({
+          ...prev,
+          [cardId]: isEn ? 'Report recorded.' : 'Laporan dicatat.',
+        }));
       }
       setReportingId(null);
     } finally {
@@ -363,14 +413,16 @@ export function GarisWaktuPage({
         error?: string;
       };
       if (!res.ok) {
-        setInboxError(data.error || 'Gagal memuat komentar masuk.');
+        setInboxError(
+          data.error || (isEn ? 'Failed to load incoming comments.' : 'Gagal memuat komentar masuk.'),
+        );
         return;
       }
       setInbox(data.comments || []);
     } finally {
       setLoadingInbox(false);
     }
-  }, [user, authHeaders]);
+  }, [user, authHeaders, isEn]);
 
   const handleOwnerModerate = async (commentId: number, action: 'publish' | 'delete') => {
     setOwnerBusyId(commentId);
@@ -386,7 +438,9 @@ export function GarisWaktuPage({
       );
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setInboxError(data.error || 'Gagal memproses komentar.');
+        setInboxError(
+          data.error || (isEn ? 'Failed to process comment.' : 'Gagal memproses komentar.'),
+        );
         return;
       }
       await loadInbox();
@@ -411,7 +465,10 @@ export function GarisWaktuPage({
       };
       if (!res.ok) {
         setModComments([]);
-        setModError(data.error || 'Akses moderasi tidak tersedia.');
+        setModError(
+          data.error ||
+            (isEn ? 'Moderation access is unavailable.' : 'Akses moderasi tidak tersedia.'),
+        );
         return;
       }
       setModComments(data.comments || []);
@@ -419,7 +476,7 @@ export function GarisWaktuPage({
     } finally {
       setLoadingMod(false);
     }
-  }, [modStatus, modTenantFilter, authHeaders]);
+  }, [modStatus, modTenantFilter, authHeaders, isEn]);
 
   const handleAdminModerate = async (commentId: number, action: 'approve' | 'reject' | 'hide') => {
     setModBusyId(commentId);
@@ -435,7 +492,9 @@ export function GarisWaktuPage({
       );
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setModError(data.error || 'Gagal memoderasi komentar.');
+        setModError(
+          data.error || (isEn ? 'Failed to moderate comment.' : 'Gagal memoderasi komentar.'),
+        );
         return;
       }
       await loadModeration();
@@ -478,10 +537,12 @@ export function GarisWaktuPage({
         {commentsLoadingMap[card.id] ? (
           <div className="py-2 flex items-center gap-1.5 text-xs text-slate-500">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
-            Memuat komentar…
+            {isEn ? 'Loading comments…' : 'Memuat komentar…'}
           </div>
         ) : (commentsByCard[card.id] || []).length === 0 ? (
-          <p className="text-xs text-slate-400">Belum ada komentar yang tampil.</p>
+          <p className="text-xs text-slate-400">
+            {isEn ? 'No visible comments yet.' : 'Belum ada komentar yang tampil.'}
+          </p>
         ) : (
           <ul className="space-y-2">
             {(commentsByCard[card.id] || []).map((c) => (
@@ -491,10 +552,10 @@ export function GarisWaktuPage({
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-[11.5px] font-semibold text-slate-800">
-                    Pengguna #{c.author_user_id}
+                    {isEn ? `User #${c.author_user_id}` : `Pengguna #${c.author_user_id}`}
                   </span>
                   <span className="text-[10.5px] text-slate-400">
-                    {formatDateTimeShort(c.created_at)}
+                    {formatDateTimeShort(c.created_at, lang)}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed">
@@ -529,11 +590,17 @@ export function GarisWaktuPage({
               onChange={(e) =>
                 setCommentDraftMap((prev) => ({ ...prev, [card.id]: e.target.value }))
               }
-              placeholder="Tulis komentar (maks 300 karakter, tanpa tautan/nomor HP)…"
+              placeholder={
+                isEn
+                  ? 'Write a comment (max 300 chars, no links or phone numbers)…'
+                  : 'Tulis komentar (maks 300 karakter, tanpa tautan/nomor HP)…'
+              }
               className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-emerald-600 resize-none"
             />
             <p className="text-[11px] text-slate-500 leading-snug">
-              Komentar ditinjau admin lalu pemilik catatan sebelum tampil; identitas penulis catatan tetap disembunyikan.
+              {isEn
+                ? 'Comments are reviewed by an admin and then approved by the note owner before appearing; author identity remains hidden.'
+                : 'Komentar ditinjau admin lalu pemilik catatan sebelum tampil; identitas penulis catatan tetap disembunyikan.'}
             </p>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10.5px] text-slate-400 tabular-nums">
@@ -544,7 +611,13 @@ export function GarisWaktuPage({
                 disabled={Boolean(commentSubmittingMap[card.id])}
                 className="h-7 px-3 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 cursor-pointer disabled:opacity-50"
               >
-                {commentSubmittingMap[card.id] ? 'Mengirim…' : 'Kirim Komentar'}
+                {commentSubmittingMap[card.id]
+                  ? isEn
+                    ? 'Sending…'
+                    : 'Mengirim…'
+                  : isEn
+                    ? 'Send Comment'
+                    : 'Kirim Komentar'}
               </button>
             </div>
             {commentErrorMap[card.id] ? (
@@ -560,14 +633,16 @@ export function GarisWaktuPage({
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-600">
               <Lock className="h-3.5 w-3.5 text-slate-400" />
-              Masuk atau daftar untuk mengirim komentar.
+              {isEn
+                ? 'Sign in or create an account to post a comment.'
+                : 'Masuk atau daftar untuk mengirim komentar.'}
             </span>
             <button
               type="button"
               onClick={onRequestDemoLogin}
               className="h-7 px-3 rounded-lg bg-slate-900 text-white text-[11px] font-semibold cursor-pointer"
             >
-              Login / Coba Demo
+              {isEn ? 'Sign In / Try Demo' : 'Login / Coba Demo'}
             </button>
           </div>
         )}
@@ -585,7 +660,7 @@ export function GarisWaktuPage({
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Kembali ke Kalender
+          {isEn ? 'Back to Calendar' : 'Kembali ke Kalender'}
         </button>
 
         {user ? (
@@ -596,7 +671,7 @@ export function GarisWaktuPage({
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
               <Building2 className="h-3.5 w-3.5 text-slate-500" />
-              Grup Saya ({tenants.length})
+              {isEn ? `My Groups (${tenants.length})` : `Grup Saya (${tenants.length})`}
             </button>
             <button
               type="button"
@@ -604,7 +679,7 @@ export function GarisWaktuPage({
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              Buat Grup
+              {isEn ? 'Create Group' : 'Buat Grup'}
             </button>
           </div>
         ) : null}
@@ -613,14 +688,20 @@ export function GarisWaktuPage({
       {/* Header */}
       <header className="mb-6">
         <h1 className="text-[clamp(26px,3.4vw,36px)] font-extrabold tracking-tight text-slate-900 leading-tight">
-          Garis Waktu
+          {isEn ? 'Timeline' : 'Garis Waktu'}
         </h1>
         <p className="mt-2 text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-          Satu entri log per kartu dalam urutan kronologis terbaru. Identitas penulis, email, nominal, dan tautan profil tidak ditampilkan.
+          {isEn
+            ? 'One log entry per card in reverse chronological order. Author identity, email, financial amounts, and profile links are never shown.'
+            : 'Satu entri log per kartu dalam urutan kronologis terbaru. Identitas penulis, email, nominal, dan tautan profil tidak ditampilkan.'}
         </p>
         <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-          <span>Identitas pemilik catatan disembunyikan di timeline · Komentar wajib login &amp; ditinjau admin lalu pemilik catatan · Tanpa like atau profil yang bisa diklik</span>
+          <span>
+            {isEn
+              ? 'Author identities are hidden on the timeline · Comments require sign-in & dual review (admin then note owner) · No likes or clickable profiles'
+              : 'Identitas pemilik catatan disembunyikan di timeline · Komentar wajib login & ditinjau admin lalu pemilik catatan · Tanpa like atau profil yang bisa diklik'}
+          </span>
         </p>
       </header>
 
@@ -648,7 +729,7 @@ export function GarisWaktuPage({
             }`}
           >
             <Inbox className="h-3.5 w-3.5" />
-            Komentar Masuk Milik Saya
+            {isEn ? 'My Incoming Comments' : 'Komentar Masuk Milik Saya'}
           </button>
         ) : null}
         {canOpenModeration ? (
@@ -662,7 +743,7 @@ export function GarisWaktuPage({
             }`}
           >
             <Shield className="h-3.5 w-3.5" />
-            Moderasi
+            {isEn ? 'Moderation' : 'Moderasi'}
           </button>
         ) : null}
       </div>
@@ -672,7 +753,11 @@ export function GarisWaktuPage({
         <>
           {/* Scope Filter */}
           <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
-            <div className="flex items-center gap-2 flex-wrap" role="tablist" aria-label="Filter cakupan">
+            <div
+              className="flex items-center gap-2 flex-wrap"
+              role="tablist"
+              aria-label={isEn ? 'Scope filter' : 'Filter cakupan'}
+            >
               {(['public', 'friends', 'tenant'] as TimelineScope[]).map((s) => {
                 const active = scope === s;
                 return (
@@ -688,14 +773,14 @@ export function GarisWaktuPage({
                         : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    {SCOPE_LABELS[s]}
+                    {scopeLabels[s]}
                   </button>
                 );
               })}
 
               {scope === 'tenant' && tenants.length > 0 ? (
                 <select
-                  aria-label="Pilih grup"
+                  aria-label={isEn ? 'Select group' : 'Pilih grup'}
                   value={selectedTenantSlug}
                   onChange={(e) => setSelectedTenantSlug(e.target.value)}
                   className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800"
@@ -715,13 +800,13 @@ export function GarisWaktuPage({
                 onClick={() => onNavigate(`/grup/${encodeURIComponent(selectedTenantSlug)}`)}
                 className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
               >
-                Info &amp; Anggota Grup →
+                {isEn ? 'Group Info & Members →' : 'Info & Anggota Grup →'}
               </button>
             ) : (
               <div
                 className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200"
                 role="tablist"
-                aria-label="Mode tampilan feed"
+                aria-label={isEn ? 'Feed view mode' : 'Mode tampilan feed'}
               >
                 <button
                   type="button"
@@ -747,7 +832,7 @@ export function GarisWaktuPage({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Ringkasan Hari
+                  {isEn ? 'Daily Summary' : 'Ringkasan Hari'}
                 </button>
               </div>
             )}
@@ -758,7 +843,7 @@ export function GarisWaktuPage({
               <div
                 className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200"
                 role="tablist"
-                aria-label="Mode tampilan feed"
+                aria-label={isEn ? 'Feed view mode' : 'Mode tampilan feed'}
               >
                 <button
                   type="button"
@@ -784,7 +869,7 @@ export function GarisWaktuPage({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Ringkasan Hari
+                  {isEn ? 'Daily Summary' : 'Ringkasan Hari'}
                 </button>
               </div>
             </div>
@@ -799,26 +884,30 @@ export function GarisWaktuPage({
                   onClick={onRequestDemoLogin}
                   className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
                 >
-                  Masuk / Coba Demo
+                  {isEn ? 'Sign In / Try Demo' : 'Masuk / Coba Demo'}
                 </button>
               ) : null}
             </div>
           ) : loadingFeed ? (
             <div className="py-14 flex items-center justify-center gap-2 text-sm text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-              Memuat garis waktu…
+              {isEn ? 'Loading timeline…' : 'Memuat garis waktu…'}
             </div>
           ) : cards.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white py-12 px-6 text-center">
               <p className="text-sm font-semibold text-slate-800">
-                Belum ada catatan pada cakupan “{SCOPE_LABELS[scope]}”.
+                {isEn
+                  ? `No entries in the “${scopeLabels[scope]}” scope yet.`
+                  : `Belum ada catatan pada cakupan “${scopeLabels[scope]}”.`}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Bagikan satu entri dari kalender pribadimu atau pilih cakupan lainnya.
+                {isEn
+                  ? 'Share an entry from your personal calendar or switch to another scope.'
+                  : 'Bagikan satu entri dari kalender pribadimu atau pilih cakupan lainnya.'}
               </p>
             </div>
           ) : feedView === 'days' ? (
-            /* Optional Daily Recap Sub-tab (each row still targets its own single entry comment thread) */
+            /* Optional Daily Recap Sub-tab */
             <div className="space-y-4">
               {groupedByDay.map((group, gIdx) => (
                 <section
@@ -828,16 +917,18 @@ export function GarisWaktuPage({
                   <div className="px-4 sm:px-5 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-[13.5px] font-bold text-slate-900">
-                        {group.dateLabel}
+                        {localizeCoarseDateLabel(group.dateLabel, lang)}
                       </h2>
                       <span className="text-[11px] text-slate-500">
-                        {group.items.length} entri
+                        {isEn
+                          ? `${group.items.length} ${group.items.length === 1 ? 'entry' : 'entries'}`
+                          : `${group.items.length} entri`}
                       </span>
                     </div>
                     <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-white text-slate-600 shrink-0">
                       {group.scope === 'tenant' && group.tenantName
                         ? group.tenantName
-                        : SCOPE_LABELS[group.scope]}
+                        : scopeLabels[group.scope]}
                     </span>
                   </div>
 
@@ -853,7 +944,7 @@ export function GarisWaktuPage({
                             <div className="min-w-0 flex-1">
                               <span className={`inline-flex items-center gap-1 text-[10.5px] font-bold ${meta.text}`}>
                                 <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
-                                {card.category_label}
+                                {formatCatLabel(card.category, card.category_label)}
                               </span>
                               <p className="text-[13.5px] text-slate-800 leading-snug mt-0.5 break-words">
                                 {card.text}
@@ -877,25 +968,24 @@ export function GarisWaktuPage({
               ))}
             </div>
           ) : (
-            /* Default 1-Column Chronological Single-Entry Stream (1 entry = 1 card = 1 comment target) */
+            /* Default 1-Column Chronological Single-Entry Stream */
             <div className="space-y-4">
               {cards.map((card) => {
                 const isReporting = reportingId === card.id;
                 const reportStatus = reportedMap[card.id];
                 const meta = getCategoryMeta(card.category);
-                const relTime = formatRelativeTimeId(card.updated_at);
+                const relTime = formatRelativeTime(card.updated_at, lang);
                 return (
                   <article
                     key={card.id}
                     className="bg-white border border-slate-200 rounded-[14px] overflow-hidden"
                   >
                     <div className="p-4 sm:p-5">
-                      {/* Context-only Header: Category · Time · Date (no author identity) */}
                       <div className="flex items-start justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
                         <div className="flex items-center gap-2 flex-wrap min-w-0">
                           <span className={`inline-flex items-center gap-1.5 text-[12px] font-bold ${meta.text}`}>
                             <span className={`h-2 w-2 rounded-full shrink-0 ${meta.dot}`} />
-                            {card.category_label}
+                            {formatCatLabel(card.category, card.category_label)}
                           </span>
                           <span className="text-slate-300" aria-hidden="true">·</span>
                           <span className="text-[12px] font-mono font-semibold text-slate-700 tabular-nums">
@@ -903,29 +993,29 @@ export function GarisWaktuPage({
                           </span>
                           <span className="text-slate-300" aria-hidden="true">·</span>
                           <span className="text-[12px] text-slate-500">
-                            {card.date_label}
+                            {localizeCoarseDateLabel(card.date_label, lang)}
                             {relTime ? ` (${relTime})` : ''}
                           </span>
                         </div>
                         <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 shrink-0">
                           {card.visibility_scope === 'tenant' && card.tenant_name
                             ? card.tenant_name
-                            : SCOPE_LABELS[card.visibility_scope]}
+                            : scopeLabels[card.visibility_scope]}
                         </span>
                       </div>
 
-                      {/* Single Entry Body */}
                       <p className="text-[15px] text-slate-800 leading-relaxed break-words">
                         {card.text}
                       </p>
 
-                      {/* Legacy fallback if a pre-existing bundled record has >1 entry */}
                       {card.entries && card.entries.length > 1 ? (
                         <ul className="mt-3 pt-3 border-t border-slate-100 space-y-2">
                           {card.entries.slice(1).map((extra, idx) => (
                             <li key={idx} className="text-xs text-slate-600">
                               <span className="font-mono text-slate-500">{extra.time}</span> ·{' '}
-                              <span className="font-semibold">{extra.category_label}:</span>{' '}
+                              <span className="font-semibold">
+                                {formatCatLabel(extra.category, extra.category_label)}:
+                              </span>{' '}
                               {extra.text}
                             </li>
                           ))}
@@ -938,14 +1028,14 @@ export function GarisWaktuPage({
                       {isReporting ? (
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <select
-                            aria-label="Alasan laporan"
+                            aria-label={isEn ? 'Report reason' : 'Alasan laporan'}
                             value={reportReason}
                             onChange={(e) =>
                               setReportReason(e.target.value as 'spam' | 'pribadi' | 'tidak_pantas')
                             }
                             className="h-7 px-2 text-[11px] rounded-md border border-slate-300 bg-white text-slate-700"
                           >
-                            {REPORT_REASON_OPTIONS.map((opt) => (
+                            {reportReasonOptions.map((opt) => (
                               <option key={opt.value} value={opt.value}>
                                 {opt.label}
                               </option>
@@ -957,7 +1047,7 @@ export function GarisWaktuPage({
                               onClick={() => setReportingId(null)}
                               className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                             >
-                              Batal
+                              {isEn ? 'Cancel' : 'Batal'}
                             </button>
                             <button
                               type="button"
@@ -965,7 +1055,7 @@ export function GarisWaktuPage({
                               onClick={() => void handleReportSubmit(card.id)}
                               className="h-7 px-2.5 rounded-md bg-rose-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                             >
-                              Kirim
+                              {isEn ? 'Submit' : 'Kirim'}
                             </button>
                           </div>
                         </div>
@@ -978,7 +1068,7 @@ export function GarisWaktuPage({
                               className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-emerald-700 cursor-pointer"
                             >
                               <MessageSquare className="h-3 w-3" />
-                              Komentar ({card.comment_count})
+                              {isEn ? `Comments (${card.comment_count})` : `Komentar (${card.comment_count})`}
                             </button>
                             {card.is_owner ? (
                               <button
@@ -988,7 +1078,7 @@ export function GarisWaktuPage({
                                 className="inline-flex items-center gap-1 text-rose-600 hover:underline cursor-pointer disabled:opacity-50"
                               >
                                 <Trash2 className="h-3 w-3" />
-                                Hapus
+                                {isEn ? 'Delete' : 'Hapus'}
                               </button>
                             ) : reportStatus ? (
                               <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
@@ -1005,7 +1095,7 @@ export function GarisWaktuPage({
                                 className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-600 cursor-pointer"
                               >
                                 <Flag className="h-3 w-3" />
-                                Laporkan
+                                {isEn ? 'Report' : 'Laporkan'}
                               </button>
                             )}
                           </div>
@@ -1022,11 +1112,23 @@ export function GarisWaktuPage({
         </>
       ) : null}
 
-      {/* ===== TAB 2: KOMENTAR MASUK MILIK SAYA ===== */}
+      {/* ===== TAB 2: MY INCOMING COMMENTS ===== */}
       {tab === 'inbox' ? (
         <section className="space-y-4">
           <p className="text-xs text-slate-600">
-            Kelola komentar yang masuk pada catatan milikmu. Komentar baru dapat diterbitkan (<strong>publish</strong>) setelah lolos tinjauan admin (<strong>approved</strong>), dan tidak dapat menimpa status <em>rejected</em> atau <em>hidden</em> dari admin.
+            {isEn ? (
+              <>
+                Manage incoming comments on your shared cards. New comments can be{' '}
+                <strong>published</strong> after passing admin review (<strong>approved</strong>),
+                and cannot override <em>rejected</em> or <em>hidden</em> admin decisions.
+              </>
+            ) : (
+              <>
+                Kelola komentar yang masuk pada catatan milikmu. Komentar baru dapat diterbitkan (
+                <strong>publish</strong>) setelah lolos tinjauan admin (<strong>approved</strong>),
+                dan tidak dapat menimpa status <em>rejected</em> atau <em>hidden</em> dari admin.
+              </>
+            )}
           </p>
           {inboxError ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
@@ -1036,11 +1138,13 @@ export function GarisWaktuPage({
           {loadingInbox ? (
             <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-              Memuat kotak masuk…
+              {isEn ? 'Loading inbox…' : 'Memuat kotak masuk…'}
             </div>
           ) : inbox.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white py-10 px-5 text-center text-xs text-slate-500">
-              Belum ada komentar masuk pada catatan milikmu.
+              {isEn
+                ? 'No incoming comments on your notes yet.'
+                : 'Belum ada komentar masuk pada catatan milikmu.'}
             </div>
           ) : (
             <ul className="space-y-3">
@@ -1057,10 +1161,11 @@ export function GarisWaktuPage({
                     <div className="flex items-start justify-between gap-2 flex-wrap text-xs">
                       <div>
                         <span className="font-bold text-slate-900">
-                          Pengguna #{item.author_user_id}
+                          {isEn ? `User #${item.author_user_id}` : `Pengguna #${item.author_user_id}`}
                         </span>
                         <span className="text-slate-500">
-                          {' '}· pada {item.card_alias} ({item.card_date_label})
+                          {isEn ? ' · on ' : ' · pada '}
+                          {item.card_alias} ({localizeCoarseDateLabel(item.card_date_label, lang)})
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1081,13 +1186,19 @@ export function GarisWaktuPage({
 
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
                       <span className="text-[11px] text-slate-500">
-                        {formatDateTimeShort(item.created_at)}
+                        {formatDateTimeShort(item.created_at, lang)}
                         {blockedByAdmin
-                          ? ' · Diblokir oleh admin (tidak bisa di-publish)'
+                          ? isEn
+                            ? ' · Blocked by admin (cannot publish)'
+                            : ' · Diblokir oleh admin (tidak bisa di-publish)'
                           : waitingAdmin
-                            ? ' · Menunggu tinjauan admin (Tahap 1)'
+                            ? isEn
+                              ? ' · Waiting for admin review (Step 1)'
+                              : ' · Menunggu tinjauan admin (Tahap 1)'
                             : item.owner_status === 'pending'
-                              ? ' · Lolos admin — siap diterbitkan'
+                              ? isEn
+                                ? ' · Admin approved — ready to publish'
+                                : ' · Lolos admin — siap diterbitkan'
                               : ''}
                       </span>
                       <div className="flex items-center gap-1.5">
@@ -1123,7 +1234,7 @@ export function GarisWaktuPage({
         </section>
       ) : null}
 
-      {/* ===== TAB 3: MODERASI (FOUNDER ADMIN / TENANT ADMIN) ===== */}
+      {/* ===== TAB 3: MODERATION (FOUNDER ADMIN / GROUP ADMIN) ===== */}
       {tab === 'moderation' ? (
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -1147,7 +1258,7 @@ export function GarisWaktuPage({
             <div className="flex items-center gap-2 flex-wrap">
               {modActorScope ? (
                 <span className="text-[11px] font-mono px-2 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  scope: {ACTOR_SCOPE_LABELS[modActorScope]}
+                  scope: {actorScopeLabels[modActorScope]}
                 </span>
               ) : null}
               <select
@@ -1155,16 +1266,18 @@ export function GarisWaktuPage({
                 onChange={(e) => setModTenantFilter(e.target.value)}
                 className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
               >
-                <option value="all">Semua Cakupan Diizinkan</option>
+                <option value="all">
+                  {isEn ? 'All Allowed Scopes' : 'Semua Cakupan Diizinkan'}
+                </option>
                 {(user?.is_admin || adminSecret) ? (
                   <>
-                    <option value="public">Publik</option>
-                    <option value="friends">Teman</option>
+                    <option value="public">{isEn ? 'Public' : 'Publik'}</option>
+                    <option value="friends">{isEn ? 'Friends' : 'Teman'}</option>
                   </>
                 ) : null}
                 {(user?.is_admin || adminSecret ? tenants : managedTenants).map((t) => (
                   <option key={t.id} value={t.slug}>
-                    Grup: {t.name}
+                    {isEn ? `Group: ${t.name}` : `Grup: ${t.name}`}
                   </option>
                 ))}
               </select>
@@ -1184,14 +1297,14 @@ export function GarisWaktuPage({
                 type="password"
                 value={secretInput}
                 onChange={(e) => setSecretInput(e.target.value)}
-                placeholder="ADMIN_SECRET (opsional)"
+                placeholder={isEn ? 'ADMIN_SECRET (optional)' : 'ADMIN_SECRET (opsional)'}
                 className="flex-1 h-9 px-3 rounded-lg border border-slate-300 text-xs"
               />
               <button
                 type="submit"
                 className="h-9 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
               >
-                Verifikasi
+                {isEn ? 'Verify' : 'Verifikasi'}
               </button>
             </form>
           ) : null}
@@ -1205,11 +1318,19 @@ export function GarisWaktuPage({
           {loadingMod ? (
             <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-              Memuat antrean moderasi…
+              {isEn ? 'Loading moderation queue…' : 'Memuat antrean moderasi…'}
             </div>
           ) : modComments.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white py-10 px-5 text-center text-xs text-slate-500">
-              Tidak ada komentar berstatus <strong>{modStatus}</strong>.
+              {isEn ? (
+                <>
+                  No comments with status <strong>{modStatus}</strong>.
+                </>
+              ) : (
+                <>
+                  Tidak ada komentar berstatus <strong>{modStatus}</strong>.
+                </>
+              )}
             </div>
           ) : (
             <ul className="space-y-3">
@@ -1223,11 +1344,13 @@ export function GarisWaktuPage({
                     <div className="flex items-start justify-between gap-2 flex-wrap text-xs">
                       <div>
                         <span className="font-bold text-slate-900">
-                          Pengguna #{item.author_user_id}
+                          {isEn ? `User #${item.author_user_id}` : `Pengguna #${item.author_user_id}`}
                         </span>
                         <span className="text-slate-500">
-                          {' '}· {item.card_alias} ({item.card_date_label}) ·{' '}
-                          {item.tenant_slug ? `grup:${item.tenant_slug}` : item.visibility_scope}
+                          {' '}· {item.card_alias} ({localizeCoarseDateLabel(item.card_date_label, lang)}) ·{' '}
+                          {item.tenant_slug
+                            ? `${isEn ? 'group' : 'grup'}:${item.tenant_slug}`
+                            : item.visibility_scope}
                         </span>
                       </div>
                       <span
@@ -1246,8 +1369,9 @@ export function GarisWaktuPage({
                         {item.audit_logs.slice(0, 3).map((log) => (
                           <div key={log.id}>
                             <span className="font-mono text-emerald-700">{log.actor_scope}</span> ·{' '}
-                            {log.actor_label} melakukan <strong>{log.action}</strong> ({log.prev_status} → {log.next_status}) ·{' '}
-                            {formatDateTimeShort(log.created_at)}
+                            {log.actor_label} {isEn ? 'performed' : 'melakukan'}{' '}
+                            <strong>{log.action}</strong> ({log.prev_status} → {log.next_status}) ·{' '}
+                            {formatDateTimeShort(log.created_at, lang)}
                           </div>
                         ))}
                       </div>
@@ -1255,9 +1379,9 @@ export function GarisWaktuPage({
 
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
                       <span className="text-[11px] text-slate-500">
-                        Dikirim {formatDateTimeShort(item.created_at)}
+                        {isEn ? 'Submitted' : 'Dikirim'} {formatDateTimeShort(item.created_at, lang)}
                         {item.moderated_at
-                          ? ` · Dimoderasi ${formatDateTimeShort(item.moderated_at)} oleh ${item.moderated_by}`
+                          ? ` · ${isEn ? 'Moderated' : 'Dimoderasi'} ${formatDateTimeShort(item.moderated_at, lang)} ${isEn ? 'by' : 'oleh'} ${item.moderated_by}`
                           : ''}
                       </span>
                       <div className="flex items-center gap-1.5">
@@ -1307,6 +1431,7 @@ export function GarisWaktuPage({
       <TenantModal
         open={createTenantOpen}
         authToken={authToken}
+        lang={lang}
         onClose={() => setCreateTenantOpen(false)}
         onCreated={(created) => {
           setTenants((prev) => [created, ...prev]);
