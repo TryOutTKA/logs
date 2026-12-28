@@ -64,6 +64,7 @@ import { dedupeEntries, getPrevMonthYear } from './utils/moneyInsights';
 import type { TenantSummary, TimelineScope } from './utils/gariswaktu';
 
 const DEMO_STORAGE_KEY = 'logs_my_id_demo_entries_v1';
+const DEMO_LANG_KEY = 'logs_my_id_demo_lang_v1';
 const DEMO_CAT_PREFS_KEY = 'logs_my_id_demo_cat_prefs_v1';
 const ONBOARDING_DISMISS_PREFIX = 'logs_onboarding_60s_dismissed_v1_';
 const ONBOARDING_METRICS_KEY = 'logs_onboarding_metrics_v1';
@@ -129,7 +130,13 @@ function loadDemoEntries(year: number, monthIdx: number, lang: UiLang): DiaryEnt
     const raw = localStorage.getItem(DEMO_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DiaryEntry[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const isPureSeed = parsed.every((e) => e.isSeed);
+        const savedDemoLang = localStorage.getItem(DEMO_LANG_KEY);
+        if (!isPureSeed || savedDemoLang === lang) {
+          return parsed;
+        }
+      }
     }
   } catch {
     // ignore
@@ -137,6 +144,7 @@ function loadDemoEntries(year: number, monthIdx: number, lang: UiLang): DiaryEnt
   const seeded = generateDemoMonthEntries(year, monthIdx, lang);
   try {
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(seeded));
+    localStorage.setItem(DEMO_LANG_KEY, lang);
   } catch {
     // ignore
   }
@@ -538,6 +546,16 @@ export default function App() {
     } catch {
       // ignore
     }
+    if (!user && entries.every((e) => e.isSeed)) {
+      const seeded = generateDemoMonthEntries(year, monthIdx, next);
+      setEntries(seeded);
+      try {
+        localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(seeded));
+        localStorage.setItem(DEMO_LANG_KEY, next);
+      } catch {
+        // ignore
+      }
+    }
     if (user) {
       void fetch('/api/me', {
         method: 'PATCH',
@@ -852,6 +870,7 @@ export default function App() {
     setEntries(seeded);
     try {
       localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(seeded));
+      localStorage.setItem(DEMO_LANG_KEY, lang);
     } catch {
       // ignore
     }
@@ -1062,7 +1081,7 @@ export default function App() {
               className={`hidden md:flex items-center gap-5 text-[14px] font-semibold ${
                 showFrontpage ? 'text-slate-200' : 'text-slate-600'
               }`}
-              aria-label="Navigasi"
+              aria-label={lang === 'en' ? 'Navigation' : 'Navigasi'}
             >
               {showFrontpage ? (
                 <>
@@ -1130,7 +1149,7 @@ export default function App() {
                       : 'hover:text-emerald-700'
                 }`}
               >
-                Garis Waktu
+                {lang === 'en' ? 'Timeline' : 'Garis Waktu'}
               </button>
               {user ? (
                 <button
@@ -1140,7 +1159,7 @@ export default function App() {
                     route.view === 'tenant' ? 'text-emerald-700' : 'hover:text-emerald-700'
                   }`}
                 >
-                  Grup
+                  {lang === 'en' ? 'Groups' : 'Grup'}
                 </button>
               ) : null}
               {user && (user.admin_role === 'founder' || user.admin_role === 'staff') ? (
@@ -1228,6 +1247,7 @@ export default function App() {
           <AdminPanelPage
             appUser={user}
             appAuthToken={authToken}
+            lang={lang}
             onBack={() => navigate('/')}
           />
         ) : route.view === 'setup' ? (
@@ -1236,6 +1256,7 @@ export default function App() {
           <GarisWaktuPage
             user={user}
             authToken={authToken}
+            lang={lang}
             initialScope={route.scope}
             initialTenantSlug={route.tenantSlug}
             onNavigate={navigate}
@@ -1246,6 +1267,7 @@ export default function App() {
           <TenantInfoPage
             user={user}
             authToken={authToken}
+            lang={lang}
             slug={route.slug}
             onNavigate={navigate}
             onBack={() => navigate('/')}
@@ -1785,6 +1807,7 @@ export default function App() {
           entryDate={selectedDate}
           authToken={authToken}
           tenants={userTenants}
+          lang={lang}
           onClose={() => setGarisWaktuModalOpen(false)}
           onShared={(s, slug) => {
             const scopeParam = s === 'tenant' ? 'grup' : s;
@@ -1800,6 +1823,7 @@ export default function App() {
         <TenantModal
           open={onboardingGroupModalOpen}
           authToken={authToken}
+          lang={lang}
           onClose={() => setOnboardingGroupModalOpen(false)}
           onCreated={(created) => {
             setUserTenants((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);

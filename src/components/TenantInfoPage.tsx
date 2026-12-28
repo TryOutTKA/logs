@@ -9,12 +9,12 @@ import {
   UserMinus,
   Users,
 } from 'lucide-react';
-import type { UserProfile } from '../types';
+import type { UiLang, UserProfile } from '../types';
 import {
-  GROUP_TYPE_LABELS,
   GROUP_TYPES,
   TENANT_VISIBILITIES,
-  TENANT_VISIBILITY_LABELS,
+  getGroupTypeLabel,
+  getTenantVisibilityLabel,
   type GroupType,
   type TenantDetailResponse,
   type TenantMemberRole,
@@ -27,6 +27,7 @@ interface TenantInfoPageProps {
   user: UserProfile | null;
   authToken: string;
   slug: string | null;
+  lang?: UiLang;
   onNavigate: (path: string) => void;
   onBack: () => void;
 }
@@ -41,9 +42,11 @@ export function TenantInfoPage({
   user,
   authToken,
   slug,
+  lang = 'id',
   onNavigate,
   onBack,
 }: TenantInfoPageProps) {
+  const isEn = lang === 'en';
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
   const [detail, setDetail] = useState<TenantDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,7 +54,7 @@ export function TenantInfoPage({
   const [notice, setNotice] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
-  // Edit grup info state (owner/admin)
+  // Edit group info state (owner/admin)
   const [editName, setEditName] = useState('');
   const [editGroupType, setEditGroupType] = useState<GroupType>('tim');
   const [editDesc, setEditDesc] = useState('');
@@ -88,16 +91,16 @@ export function TenantInfoPage({
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error || 'Gagal memuat daftar grup.');
+        setError(data.error || (isEn ? 'Failed to load groups.' : 'Gagal memuat daftar grup.'));
         return;
       }
       setTenants(data.tenants || []);
     } catch {
-      setError('Gagal menghubungi server.');
+      setError(isEn ? 'Unable to reach server.' : 'Gagal menghubungi server.');
     } finally {
       setLoading(false);
     }
-  }, [user, authHeaders]);
+  }, [user, authHeaders, isEn]);
 
   const loadDetail = useCallback(
     async (targetSlug: string) => {
@@ -118,7 +121,7 @@ export function TenantInfoPage({
         };
         if (!res.ok || !data.tenant) {
           setDetail(null);
-          setError(data.error || 'Tidak memiliki akses ke grup ini.');
+          setError(data.error || (isEn ? 'You do not have access to this group.' : 'Tidak memiliki akses ke grup ini.'));
           return;
         }
         setDetail(data);
@@ -127,12 +130,12 @@ export function TenantInfoPage({
         setEditDesc(data.tenant.description);
         setEditVis(data.tenant.visibility_default);
       } catch {
-        setError('Gagal menghubungi server.');
+        setError(isEn ? 'Unable to reach server.' : 'Gagal menghubungi server.');
       } finally {
         setLoading(false);
       }
     },
-    [user, authHeaders],
+    [user, authHeaders, isEn],
   );
 
   useEffect(() => {
@@ -159,10 +162,10 @@ export function TenantInfoPage({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error || 'Gagal memperbarui info grup.');
+        setError(data.error || (isEn ? 'Failed to update group info.' : 'Gagal memperbarui info grup.'));
         return;
       }
-      setNotice('Info grup berhasil diperbarui.');
+      setNotice(isEn ? 'Group info updated.' : 'Info grup berhasil diperbarui.');
       await loadDetail(slug);
     } finally {
       setSavingInfo(false);
@@ -190,14 +193,14 @@ export function TenantInfoPage({
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error || 'Gagal menambahkan anggota.');
+        setError(data.error || (isEn ? 'Failed to add member.' : 'Gagal menambahkan anggota.'));
         return;
       }
       setIdentifier('');
       setNotice(
         data.invite_token
-          ? `${data.message || 'Undangan dibuat.'} Token undangan: ${data.invite_token}`
-          : data.message || 'Anggota berhasil ditambahkan.',
+          ? `${data.message || (isEn ? 'Invite created.' : 'Undangan dibuat.')} ${isEn ? 'Invite token:' : 'Token undangan:'} ${data.invite_token}`
+          : data.message || (isEn ? 'Member added successfully.' : 'Anggota berhasil ditambahkan.'),
       );
       await loadDetail(slug);
     } finally {
@@ -224,10 +227,10 @@ export function TenantInfoPage({
       );
       const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
       if (!res.ok) {
-        setError(data.error || 'Gagal memperbarui anggota.');
+        setError(data.error || (isEn ? 'Failed to update member.' : 'Gagal memperbarui anggota.'));
         return;
       }
-      setNotice(data.message || 'Perubahan keanggotaan disimpan.');
+      setNotice(data.message || (isEn ? 'Membership updated.' : 'Perubahan keanggotaan disimpan.'));
       await loadDetail(slug);
     } finally {
       setBusyMemberId(null);
@@ -246,7 +249,7 @@ export function TenantInfoPage({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error || 'Gagal keluar dari grup.');
+        setError(data.error || (isEn ? 'Failed to leave group.' : 'Gagal keluar dari grup.'));
         return;
       }
       onNavigate('/grup');
@@ -264,20 +267,26 @@ export function TenantInfoPage({
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 mb-6 cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Kembali
+          {isEn ? 'Back' : 'Kembali'}
         </button>
         <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
           <Building2 className="h-7 w-7 text-slate-400 mx-auto mb-2" />
-          <h1 className="text-lg font-bold text-slate-900">Grup (Tim / Kantor / Komunitas / Perusahaan)</h1>
+          <h1 className="text-lg font-bold text-slate-900">
+            {isEn
+              ? 'Groups (Team / Office / Community / Company)'
+              : 'Grup (Tim / Kantor / Komunitas / Perusahaan)'}
+          </h1>
           <p className="mt-1.5 text-sm text-slate-600">
-            Silakan masuk terlebih dahulu dengan Google atau Akun Demo untuk membuat atau mengelola grup.
+            {isEn
+              ? 'Please sign in with Google or try the Demo Account first to create or manage groups.'
+              : 'Silakan masuk terlebih dahulu dengan Google atau Akun Demo untuk membuat atau mengelola grup.'}
           </p>
         </section>
       </main>
     );
   }
 
-  // Directory view: /tenant
+  // Directory view: /grup
   if (!slug) {
     return (
       <main className="max-w-[960px] mx-auto px-4 sm:px-5 py-8 sm:py-10 pb-20">
@@ -288,7 +297,7 @@ export function TenantInfoPage({
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Kembali ke Kalender
+            {isEn ? 'Back to Calendar' : 'Kembali ke Kalender'}
           </button>
           <div className="flex items-center gap-2">
             <button
@@ -296,7 +305,7 @@ export function TenantInfoPage({
               onClick={() => onNavigate('/gariswaktu')}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
-              Ke /gariswaktu
+              {isEn ? 'Open /gariswaktu' : 'Ke /gariswaktu'}
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
             <button
@@ -305,17 +314,19 @@ export function TenantInfoPage({
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              Buat Grup
+              {isEn ? 'Create Group' : 'Buat Grup'}
             </button>
           </div>
         </div>
 
         <header className="mb-6">
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Grup Saya
+            {isEn ? 'My Groups' : 'Grup Saya'}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Kelola tim, grup, kantor, komunitas, atau perusahaan yang kamu ikuti untuk berbagi catatan di /gariswaktu.
+            {isEn
+              ? 'Manage teams, friend groups, offices, communities, or companies you belong to for sharing notes on /gariswaktu.'
+              : 'Kelola tim, grup, kantor, komunitas, atau perusahaan yang kamu ikuti untuk berbagi catatan di /gariswaktu.'}
           </p>
         </header>
 
@@ -328,13 +339,17 @@ export function TenantInfoPage({
         {loading ? (
           <div className="py-12 flex items-center justify-center gap-2 text-sm text-slate-500">
             <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-            Memuat daftar grup…
+            {isEn ? 'Loading groups…' : 'Memuat daftar grup…'}
           </div>
         ) : tenants.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-            <p className="text-sm font-semibold text-slate-800">Belum tergabung di grup mana pun.</p>
+            <p className="text-sm font-semibold text-slate-800">
+              {isEn ? 'You have not joined any groups yet.' : 'Belum tergabung di grup mana pun.'}
+            </p>
             <p className="mt-1 text-xs text-slate-500">
-              Buat grup baru untuk tim, tongkrongan, kantor, komunitas, atau perusahaanmu.
+              {isEn
+                ? 'Create a new group for your team, friends, office, community, or company.'
+                : 'Buat grup baru untuk tim, tongkrongan, kantor, komunitas, atau perusahaanmu.'}
             </p>
             <button
               type="button"
@@ -342,7 +357,7 @@ export function TenantInfoPage({
               className="mt-4 inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              Buat Grup Pertama
+              {isEn ? 'Create First Group' : 'Buat Grup Pertama'}
             </button>
           </div>
         ) : (
@@ -365,7 +380,7 @@ export function TenantInfoPage({
                     <span>/grup/{t.slug}</span>
                     <span className="text-slate-300">·</span>
                     <span className="font-sans font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 text-[10.5px]">
-                      {GROUP_TYPE_LABELS[t.group_type] || 'Tim'}
+                      {getGroupTypeLabel(t.group_type, lang)}
                     </span>
                   </p>
                   {t.description ? (
@@ -375,7 +390,9 @@ export function TenantInfoPage({
                 <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100 text-xs">
                   <span className="inline-flex items-center gap-1 text-slate-500">
                     <Users className="h-3.5 w-3.5" />
-                    {t.active_member_count} anggota aktif
+                    {isEn
+                      ? `${t.active_member_count} active ${t.active_member_count === 1 ? 'member' : 'members'}`
+                      : `${t.active_member_count} anggota aktif`}
                   </span>
                   <div className="flex items-center gap-3">
                     <button
@@ -383,14 +400,14 @@ export function TenantInfoPage({
                       onClick={() => onNavigate(`/grup/${t.slug}`)}
                       className="font-semibold text-slate-800 hover:text-emerald-700 cursor-pointer"
                     >
-                      Kelola Grup
+                      {isEn ? 'Manage Group' : 'Kelola Grup'}
                     </button>
                     <button
                       type="button"
                       onClick={() => onNavigate(`/gariswaktu?scope=grup&grup=${encodeURIComponent(t.slug)}`)}
                       className="font-semibold text-emerald-700 hover:underline cursor-pointer"
                     >
-                      Garis Waktu →
+                      {isEn ? 'Timeline →' : 'Garis Waktu →'}
                     </button>
                   </div>
                 </div>
@@ -402,6 +419,7 @@ export function TenantInfoPage({
         <TenantModal
           open={createOpen}
           authToken={authToken}
+          lang={lang}
           onClose={() => setCreateOpen(false)}
           onCreated={(created) => onNavigate(`/grup/${created.slug}`)}
         />
@@ -409,7 +427,7 @@ export function TenantInfoPage({
     );
   }
 
-  // Detail view: /tenant/:slug
+  // Detail view: /grup/:slug
   const tenant = detail?.tenant;
   const canManage = tenant ? tenant.my_role === 'owner' || tenant.my_role === 'admin' : false;
   const activeMembers = (detail?.members || []).filter((m) => m.status === 'active');
@@ -424,7 +442,7 @@ export function TenantInfoPage({
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Daftar Grup Saya
+          {isEn ? 'My Groups List' : 'Daftar Grup Saya'}
         </button>
         {tenant ? (
           <button
@@ -432,7 +450,7 @@ export function TenantInfoPage({
             onClick={() => onNavigate(`/gariswaktu?scope=grup&grup=${encodeURIComponent(tenant.slug)}`)}
             className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer"
           >
-            Buka /gariswaktu Grup
+            {isEn ? 'Open Group Timeline' : 'Buka /gariswaktu Grup'}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         ) : null}
@@ -452,7 +470,7 @@ export function TenantInfoPage({
       {loading ? (
         <div className="py-14 flex items-center justify-center gap-2 text-sm text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-          Memuat info grup…
+          {isEn ? 'Loading group info…' : 'Memuat info grup…'}
         </div>
       ) : !tenant ? null : (
         <>
@@ -462,12 +480,12 @@ export function TenantInfoPage({
                 <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="text-2xl font-extrabold text-slate-900">{tenant.name}</h1>
                   <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5">
-                    {GROUP_TYPE_LABELS[tenant.group_type] || 'Tim'}
+                    {getGroupTypeLabel(tenant.group_type, lang)}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500 font-mono">
                   /grup/{tenant.slug} · Default:{' '}
-                  {TENANT_VISIBILITY_LABELS[tenant.visibility_default]}
+                  {getTenantVisibilityLabel(tenant.visibility_default, lang)}
                 </p>
                 {tenant.description ? (
                   <p className="mt-3 text-sm text-slate-700 leading-relaxed max-w-[680px]">
@@ -479,11 +497,13 @@ export function TenantInfoPage({
                 <span
                   className={`text-xs font-semibold px-2.5 py-1 rounded-lg border capitalize ${ROLE_BADGE[tenant.my_role]}`}
                 >
-                  Peran saya: {tenant.my_role}
+                  {isEn ? `My role: ${tenant.my_role}` : `Peran saya: ${tenant.my_role}`}
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                   <Users className="h-3.5 w-3.5" />
-                  {tenant.active_member_count} anggota aktif
+                  {isEn
+                    ? `${tenant.active_member_count} active ${tenant.active_member_count === 1 ? 'member' : 'members'}`
+                    : `${tenant.active_member_count} anggota aktif`}
                 </span>
               </div>
             </div>
@@ -498,30 +518,30 @@ export function TenantInfoPage({
                   maxLength={80}
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  placeholder="Nama grup"
+                  placeholder={isEn ? 'Group name' : 'Nama grup'}
                   className="h-9 px-3 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-emerald-600"
                 />
                 <select
-                  aria-label="Tipe Grup"
+                  aria-label={isEn ? 'Group Type' : 'Tipe Grup'}
                   value={editGroupType}
                   onChange={(e) => setEditGroupType(e.target.value as GroupType)}
                   className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white focus:outline-none focus:border-emerald-600"
                 >
                   {GROUP_TYPES.map((gt) => (
                     <option key={gt} value={gt}>
-                      Tipe: {GROUP_TYPE_LABELS[gt]}
+                      {isEn ? `Type: ${getGroupTypeLabel(gt, lang)}` : `Tipe: ${getGroupTypeLabel(gt, lang)}`}
                     </option>
                   ))}
                 </select>
                 <select
-                  aria-label="Visibilitas default grup"
+                  aria-label={isEn ? 'Default group visibility' : 'Visibilitas default grup'}
                   value={editVis}
                   onChange={(e) => setEditVis(e.target.value as TenantVisibility)}
                   className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs bg-white focus:outline-none focus:border-emerald-600"
                 >
                   {TENANT_VISIBILITIES.map((v) => (
                     <option key={v} value={v}>
-                      Default: {TENANT_VISIBILITY_LABELS[v]}
+                      Default: {getTenantVisibilityLabel(v, lang)}
                     </option>
                   ))}
                 </select>
@@ -530,14 +550,20 @@ export function TenantInfoPage({
                   disabled={savingInfo}
                   className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer disabled:opacity-50"
                 >
-                  {savingInfo ? 'Menyimpan…' : 'Simpan Perubahan'}
+                  {savingInfo
+                    ? isEn
+                      ? 'Saving…'
+                      : 'Menyimpan…'
+                    : isEn
+                      ? 'Save Changes'
+                      : 'Simpan Perubahan'}
                 </button>
                 <textarea
                   rows={2}
                   maxLength={240}
                   value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
-                  placeholder="Deskripsi singkat grup"
+                  placeholder={isEn ? 'Short group description' : 'Deskripsi singkat grup'}
                   className="md:col-span-4 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-emerald-600 resize-none"
                 />
               </form>
@@ -547,7 +573,9 @@ export function TenantInfoPage({
           <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-slate-900">
-                Daftar Anggota ({activeMembers.length} aktif)
+                {isEn
+                  ? `Members (${activeMembers.length} active)`
+                  : `Daftar Anggota (${activeMembers.length} aktif)`}
               </h2>
             </div>
 
@@ -560,7 +588,11 @@ export function TenantInfoPage({
                   type="text"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Email, username, atau user ID anggota…"
+                  placeholder={
+                    isEn
+                      ? 'Member email, username, or user ID…'
+                      : 'Email, username, atau user ID anggota…'
+                  }
                   className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-emerald-600"
                 />
                 <select
@@ -576,7 +608,13 @@ export function TenantInfoPage({
                   disabled={addingMember}
                   className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer disabled:opacity-50 shrink-0"
                 >
-                  {addingMember ? 'Memproses…' : 'Tambah / Undang'}
+                  {addingMember
+                    ? isEn
+                      ? 'Processing…'
+                      : 'Memproses…'
+                    : isEn
+                      ? 'Add / Invite'
+                      : 'Tambah / Undang'}
                 </button>
               </form>
             ) : null}
@@ -599,10 +637,14 @@ export function TenantInfoPage({
                         {m.display_name || m.username}
                       </span>
                       <span className="text-slate-500"> · @{m.username}</span>
-                      {isSelf ? <span className="text-emerald-700 font-semibold"> (Anda)</span> : null}
+                      {isSelf ? (
+                        <span className="text-emerald-700 font-semibold">
+                          {isEn ? ' (You)' : ' (Anda)'}
+                        </span>
+                      ) : null}
                       {m.status === 'removed' ? (
                         <span className="ml-2 text-[10.5px] font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded">
-                          Dilepas
+                          {isEn ? 'Removed' : 'Dilepas'}
                         </span>
                       ) : null}
                     </div>
@@ -630,7 +672,7 @@ export function TenantInfoPage({
                             className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
                           >
                             <UserMinus className="h-3 w-3" />
-                            Lepas
+                            {isEn ? 'Remove' : 'Lepas'}
                           </button>
                         </>
                       ) : (
@@ -649,7 +691,9 @@ export function TenantInfoPage({
             {detail && detail.invites.length > 0 ? (
               <div className="mt-5 pt-4 border-t border-slate-100">
                 <h3 className="text-xs font-bold text-slate-700 mb-2">
-                  Undangan Tertunda ({detail.invites.length})
+                  {isEn
+                    ? `Pending Invites (${detail.invites.length})`
+                    : `Undangan Tertunda (${detail.invites.length})`}
                 </h3>
                 <ul className="space-y-1.5 text-xs text-slate-600">
                   {detail.invites.map((inv) => (
@@ -669,7 +713,9 @@ export function TenantInfoPage({
 
             <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
               <p className="text-[11px] text-slate-500">
-                Melepas atau keluar dari grup mencabut akses catatan grup tanpa menghapus catatan pribadimu.
+                {isEn
+                  ? 'Removing or leaving a group revokes access to group notes without deleting your personal notes.'
+                  : 'Melepas atau keluar dari grup mencabut akses catatan grup tanpa menghapus catatan pribadimu.'}
               </p>
               <button
                 type="button"
@@ -678,7 +724,13 @@ export function TenantInfoPage({
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-rose-300 bg-white text-rose-700 text-xs font-semibold hover:bg-rose-50 cursor-pointer disabled:opacity-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                {leaving ? 'Memproses…' : 'Keluar Grup'}
+                {leaving
+                  ? isEn
+                    ? 'Processing…'
+                    : 'Memproses…'
+                  : isEn
+                    ? 'Leave Group'
+                    : 'Keluar Grup'}
               </button>
             </div>
           </section>

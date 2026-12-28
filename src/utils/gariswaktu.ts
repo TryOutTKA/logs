@@ -1,3 +1,5 @@
+import type { UiLang } from '../types';
+
 export const TENANT_KINDS = ['company', 'group', 'team'] as const;
 export type TenantKind = (typeof TENANT_KINDS)[number];
 
@@ -12,11 +14,37 @@ export const GROUP_TYPE_LABELS: Record<GroupType, string> = {
   perusahaan: 'Perusahaan',
 };
 
+export const GROUP_TYPE_LABELS_EN: Record<GroupType, string> = {
+  tim: 'Team',
+  grup: 'Group / Hangout',
+  kantor: 'Office',
+  komunitas: 'Community',
+  perusahaan: 'Company',
+};
+
+export function getGroupTypeLabel(groupType: string, lang: UiLang = 'id'): string {
+  const key = groupType as GroupType;
+  if (lang === 'en') return GROUP_TYPE_LABELS_EN[key] || 'Team';
+  return GROUP_TYPE_LABELS[key] || 'Tim';
+}
+
 export const TENANT_KIND_LABELS: Record<TenantKind, string> = {
   company: 'Perusahaan',
   group: 'Grup',
   team: 'Tim',
 };
+
+export const TENANT_KIND_LABELS_EN: Record<TenantKind, string> = {
+  company: 'Company',
+  group: 'Group',
+  team: 'Team',
+};
+
+export function getTenantKindLabel(kind: string, lang: UiLang = 'id'): string {
+  const key = kind as TenantKind;
+  if (lang === 'en') return TENANT_KIND_LABELS_EN[key] || 'Group';
+  return TENANT_KIND_LABELS[key] || 'Grup';
+}
 
 export const TENANT_VISIBILITIES = ['tenant', 'friends', 'public'] as const;
 export type TenantVisibility = (typeof TENANT_VISIBILITIES)[number];
@@ -26,6 +54,18 @@ export const TENANT_VISIBILITY_LABELS: Record<TenantVisibility, string> = {
   friends: 'Teman',
   public: 'Publik',
 };
+
+export const TENANT_VISIBILITY_LABELS_EN: Record<TenantVisibility, string> = {
+  tenant: 'Group Members Only',
+  friends: 'Friends',
+  public: 'Public',
+};
+
+export function getTenantVisibilityLabel(vis: string, lang: UiLang = 'id'): string {
+  const key = vis as TenantVisibility;
+  if (lang === 'en') return TENANT_VISIBILITY_LABELS_EN[key] || 'Group Members Only';
+  return TENANT_VISIBILITY_LABELS[key] || 'Khusus Anggota Grup';
+}
 
 export type TenantMemberRole = 'owner' | 'admin' | 'member';
 export type TenantMemberStatus = 'active' | 'invited' | 'removed';
@@ -166,3 +206,52 @@ export const REPORT_REASON_OPTIONS: Array<{ value: 'spam' | 'pribadi' | 'tidak_p
   { value: 'pribadi', label: 'Terlihat info pribadi' },
   { value: 'tidak_pantas', label: 'Konten tidak pantas' },
 ];
+
+export const REPORT_REASON_OPTIONS_EN: Array<{ value: 'spam' | 'pribadi' | 'tidak_pantas'; label: string }> = [
+  { value: 'spam', label: 'Promotion or spam' },
+  { value: 'pribadi', label: 'Contains personal info' },
+  { value: 'tidak_pantas', label: 'Inappropriate content' },
+];
+
+export function getReportReasonOptions(lang: UiLang = 'id') {
+  return lang === 'en' ? REPORT_REASON_OPTIONS_EN : REPORT_REASON_OPTIONS;
+}
+
+const DAY_ID_TO_EN: Record<string, string> = {
+  Minggu: 'Sun',
+  Senin: 'Mon',
+  Selasa: 'Tue',
+  Rabu: 'Wed',
+  Kamis: 'Thu',
+  Jumat: 'Fri',
+  Sabtu: 'Sat',
+};
+
+const MONTH_ID_TO_EN: Record<string, string> = {
+  Jan: 'Jan',
+  Feb: 'Feb',
+  Mar: 'Mar',
+  Apr: 'Apr',
+  Mei: 'May',
+  Jun: 'Jun',
+  Jul: 'Jul',
+  Agu: 'Aug',
+  Sep: 'Sep',
+  Okt: 'Oct',
+  Nov: 'Nov',
+  Des: 'Dec',
+  Januari: 'Jan',
+  Februari: 'Feb',
+  Maret: 'Mar',
+  April: 'Apr',
+  Juni: 'Jun',
+  Juli: 'Jul',
+  Agustus: 'Aug',
+  Oktober: 'Oct',
+  Desember: 'Dec',
+};
+
+export function localizeCoarseDateLabel(raw: string, lang: UiLang = 'id'): string {
+  if (!raw || lang !== 'en') return raw;
+  return raw.replace(/\b([A-Za-z]+)\b/g, (tok) => DAY_ID_TO_EN[tok] || MONTH_ID_TO_EN[tok] || tok);
+}

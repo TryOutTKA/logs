@@ -304,7 +304,7 @@ export function DayDetailPanel({
                   onClick={() => onOpenGarisWaktu(selectedDate)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Ke /gariswaktu
+                  {lang === 'en' ? 'To /gariswaktu' : 'Ke /gariswaktu'}
                 </button>
               ) : null}
               <button

@@ -190,7 +190,7 @@ export function FlagLangToggle({
     <div
       className={`inline-flex items-center gap-[2px] sm:gap-[3px] p-[2px] sm:p-[3px] border rounded-[8px] sm:rounded-[10px] shrink-0 ${containerCls}`}
       role="group"
-      aria-label="Pilih bahasa / Language"
+      aria-label={lang === 'en' ? 'Language selector' : 'Pilih bahasa'}
     >
       <button
         type="button"

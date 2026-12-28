@@ -328,10 +328,10 @@ export function CalendarGrid({
                 {!hideAmounts && agg && (agg.spend > 0 || agg.income > 0) ? (
                   <div className="hidden sm:flex items-center justify-between gap-1 font-mono text-[10px] font-semibold tabular-nums">
                     <span className="text-amber-800 truncate">
-                      {agg.spend > 0 ? `-${formatCurrencyCompact(agg.spend, currencyCode)}` : ''}
+                      {agg.spend > 0 ? `-${formatCurrencyCompact(agg.spend, currencyCode, lang)}` : ''}
                     </span>
                     <span className="text-green-700 truncate">
-                      {agg.income > 0 ? `+${formatCurrencyCompact(agg.income, currencyCode)}` : ''}
+                      {agg.income > 0 ? `+${formatCurrencyCompact(agg.income, currencyCode, lang)}` : ''}
                     </span>
                   </div>
                 ) : null}

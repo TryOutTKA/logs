@@ -82,7 +82,7 @@ export function SiteFooter({
                   onClick={handleLink('/gariswaktu')}
                   className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
-                  Garis Waktu
+                  {isEn ? 'Timeline' : 'Garis Waktu'}
                 </a>
               </li>
               <li>
@@ -91,7 +91,7 @@ export function SiteFooter({
                   onClick={handleLink('/grup')}
                   className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
-                  Grup
+                  {isEn ? 'Groups' : 'Grup'}
                 </a>
               </li>
               <li>

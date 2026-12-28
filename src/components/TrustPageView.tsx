@@ -614,7 +614,7 @@ function ContactContent({
                 : 'Agar lebih cepat ditindaklanjuti, sertakan @username terdaftar dan ringkasan singkat kendala Anda.'}
             </p>
             <a
-              href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('[logs.my.id] Pertanyaan / Bantuan')}`}
+              href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(isEn ? '[logs.my.id] Question / Support' : '[logs.my.id] Pertanyaan / Bantuan')}`}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 transition-colors"
             >
               <Mail className="h-4 w-4" />
