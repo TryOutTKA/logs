@@ -26,7 +26,8 @@ import {
   X,
 } from 'lucide-react';
 import type { StaffPermission, UiLang, UserProfile } from '../types';
-import { getGroupTypeLabel } from '../utils/gariswaktu';
+import { getGroupTypeLabel, localizeCardAlias } from '../utils/gariswaktu';
+import { localizeServerMessage } from '../utils/localizeServerMessage';
 
 interface AdminPanelPageProps {
   appUser: UserProfile | null;
@@ -332,7 +333,7 @@ export function AdminPanelPage({
       const data = (await res.json()) as TotpSetupBundle & { error?: string };
       if (!res.ok) {
         setAuthError(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn ? 'Failed to prepare 2FA QR Code.' : 'Gagal menyiapkan QR Code 2FA.'),
         );
         return;
@@ -347,7 +348,7 @@ export function AdminPanelPage({
     } finally {
       setTotpLoading(false);
     }
-  }, [account, adminHeaders, isEn]);
+  }, [account, adminHeaders, isEn, lang]);
 
   useEffect(() => {
     if (account && !account.totp_enabled && !totpSetup && !totpLoading) {
@@ -450,7 +451,7 @@ export function AdminPanelPage({
       };
       if (!res.ok || !data.account) {
         setAuthError(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn
               ? 'Failed to initialize Founder passcode.'
               : 'Gagal menginisialisasi passcode Founder.'),
@@ -493,7 +494,10 @@ export function AdminPanelPage({
         error?: string;
       };
       if (!res.ok || !data.account) {
-        setAuthError(data.error || (isEn ? 'Admin sign-in failed.' : 'Login admin gagal.'));
+        setAuthError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Admin sign-in failed.' : 'Login admin gagal.'),
+        );
         return;
       }
       if (data.admin_token) setAdminToken(data.admin_token);
@@ -529,7 +533,10 @@ export function AdminPanelPage({
         error?: string;
       };
       if (!res.ok || !data.account) {
-        setAuthError(data.error || (isEn ? '2FA verification failed.' : 'Verifikasi 2FA gagal.'));
+        setAuthError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? '2FA verification failed.' : 'Verifikasi 2FA gagal.'),
+        );
         return;
       }
       setTotpInput('');
@@ -599,7 +606,11 @@ export function AdminPanelPage({
       await loadDashboardData();
     } catch (err) {
       setCriticalError(
-        err instanceof Error ? err.message : isEn ? 'Action failed.' : 'Aksi gagal diproses.',
+        err instanceof Error
+          ? localizeServerMessage(err.message, lang)
+          : isEn
+            ? 'Action failed.'
+            : 'Aksi gagal diproses.',
       );
     } finally {
       setCriticalBusy(false);
@@ -643,7 +654,7 @@ export function AdminPanelPage({
         const data = (await res.json()) as { error?: string };
         if (!res.ok) {
           throw new Error(
-            data.error ||
+            localizeServerMessage(data.error, lang) ||
               (isEn ? 'Failed to update suspension status.' : 'Gagal memperbarui status suspend.'),
           );
         }
@@ -677,7 +688,12 @@ export function AdminPanelPage({
           body: JSON.stringify({ reason, totp_code: totpCode }),
         });
         const data = (await res.json()) as { error?: string };
-        if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete user.' : 'Gagal menghapus user.'));
+        if (!res.ok) {
+          throw new Error(
+            localizeServerMessage(data.error, lang) ||
+              (isEn ? 'Failed to delete user.' : 'Gagal menghapus user.'),
+          );
+        }
         showMsg(isEn ? `User @${u.username} permanently deleted.` : `User @${u.username} dihapus permanen.`);
       },
     });
@@ -706,7 +722,7 @@ export function AdminPanelPage({
         const data = (await res.json()) as { error?: string };
         if (!res.ok) {
           throw new Error(
-            data.error ||
+            localizeServerMessage(data.error, lang) ||
               (isEn ? 'Failed to reset Staff Admin 2FA.' : 'Gagal mereset 2FA Admin Pegawai.'),
           );
         }
@@ -792,7 +808,10 @@ export function AdminPanelPage({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setUfError(data.error || (isEn ? 'Failed to save user data.' : 'Gagal menyimpan data user.'));
+        setUfError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to save user data.' : 'Gagal menyimpan data user.'),
+        );
         return;
       }
       setUserFormModal(null);
@@ -878,7 +897,10 @@ export function AdminPanelPage({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setTfError(data.error || (isEn ? 'Failed to save group.' : 'Gagal menyimpan grup.'));
+        setTfError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to save group.' : 'Gagal menyimpan grup.'),
+        );
         return;
       }
       setTenantFormModal(null);
@@ -937,7 +959,7 @@ export function AdminPanelPage({
         const data = (await res.json()) as { error?: string };
         if (!res.ok) {
           throw new Error(
-            data.error ||
+            localizeServerMessage(data.error, lang) ||
               (isEn ? 'Failed to update group archive status.' : 'Gagal mengubah status arsip grup.'),
           );
         }
@@ -971,7 +993,12 @@ export function AdminPanelPage({
           body: JSON.stringify({ reason, totp_code: totpCode }),
         });
         const data = (await res.json()) as { error?: string };
-        if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete group.' : 'Gagal menghapus grup.'));
+        if (!res.ok) {
+          throw new Error(
+            localizeServerMessage(data.error, lang) ||
+              (isEn ? 'Failed to delete group.' : 'Gagal menghapus grup.'),
+          );
+        }
         showMsg(isEn ? `Group /grup/${t.slug} permanently deleted.` : `Grup /grup/${t.slug} dihapus permanen.`);
       },
     });
@@ -994,7 +1021,7 @@ export function AdminPanelPage({
       };
       if (!res.ok || !data.tenant) {
         showMsg(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn ? 'Not authorized to inspect this group.' : 'Tidak berwenang membuka detail grup ini.'),
           'err',
         );
@@ -1019,7 +1046,8 @@ export function AdminPanelPage({
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         showMsg(
-          data.error || (isEn ? 'Failed to moderate comment.' : 'Gagal memoderasi komentar.'),
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to moderate comment.' : 'Gagal memoderasi komentar.'),
           'err',
         );
         return;
@@ -1052,7 +1080,7 @@ export function AdminPanelPage({
       const data = (await res.json()) as { recovery_codes?: string[]; error?: string };
       if (!res.ok || !data.recovery_codes) {
         showMsg(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn ? 'Failed to regenerate recovery codes.' : 'Gagal membuat ulang recovery codes.'),
           'err',
         );
@@ -1085,7 +1113,11 @@ export function AdminPanelPage({
       });
       const data = (await res.json()) as { error?: string; message?: string };
       if (!res.ok) {
-        showMsg(data.error || (isEn ? 'Failed to reset 2FA.' : 'Gagal mereset 2FA.'), 'err');
+        showMsg(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to reset 2FA.' : 'Gagal mereset 2FA.'),
+          'err',
+        );
         return;
       }
       setDisableRecovery('');
@@ -1093,7 +1125,7 @@ export function AdminPanelPage({
       setTotpSetup(null);
       await refreshAuthState();
       showMsg(
-        data.message ||
+        localizeServerMessage(data.message, lang) ||
           (isEn
             ? '2FA reset. Please pair a new Authenticator.'
             : '2FA direset. Silakan tautkan Authenticator baru.'),
@@ -1855,7 +1887,7 @@ export function AdminPanelPage({
                             </span>
                             {u.suspended_reason ? (
                               <div className="text-[11px] text-rose-700 mt-0.5 max-w-[200px] truncate">
-                                {u.suspended_reason}
+                                {localizeServerMessage(u.suspended_reason, lang)}
                               </div>
                             ) : null}
                           </div>
@@ -2147,12 +2179,24 @@ export function AdminPanelPage({
                     </span>
                     <span>·</span>
                     <span>
-                      {isEn ? 'Card:' : 'Kartu:'} {c.card_alias}
+                      {isEn ? 'Card:' : 'Kartu:'} {localizeCardAlias(c.card_alias, lang)}
                     </span>
                     <span>·</span>
                     <span>
                       Scope:{' '}
-                      {c.tenant_slug ? `/grup/${c.tenant_slug}` : c.visibility_scope}
+                      {c.tenant_slug
+                        ? `/grup/${c.tenant_slug}`
+                        : c.visibility_scope === 'friends'
+                          ? isEn
+                            ? 'Friends'
+                            : 'Teman'
+                          : c.visibility_scope === 'tenant'
+                            ? isEn
+                              ? 'Group'
+                              : 'Grup'
+                            : isEn
+                              ? 'Public'
+                              : 'Publik'}
                     </span>
                     <span>·</span>
                     <span>
@@ -2237,7 +2281,9 @@ export function AdminPanelPage({
                     <td className="py-2.5 px-4 font-mono text-slate-600">
                       {log.target_type}#{log.target_id}
                     </td>
-                    <td className="py-2.5 px-4 text-slate-700">{log.reason || '-'}</td>
+                    <td className="py-2.5 px-4 text-slate-700">
+                      {localizeServerMessage(log.reason, lang) || '-'}
+                    </td>
                   </tr>
                 ))}
                 {auditLogs.length === 0 ? (

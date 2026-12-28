@@ -21,6 +21,7 @@ import {
   type TenantSummary,
   type TenantVisibility,
 } from '../utils/gariswaktu';
+import { localizeServerMessage } from '../utils/localizeServerMessage';
 import { TenantModal } from './TenantModal';
 
 interface TenantInfoPageProps {
@@ -91,7 +92,10 @@ export function TenantInfoPage({
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error || (isEn ? 'Failed to load groups.' : 'Gagal memuat daftar grup.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to load groups.' : 'Gagal memuat daftar grup.'),
+        );
         return;
       }
       setTenants(data.tenants || []);
@@ -121,7 +125,10 @@ export function TenantInfoPage({
         };
         if (!res.ok || !data.tenant) {
           setDetail(null);
-          setError(data.error || (isEn ? 'You do not have access to this group.' : 'Tidak memiliki akses ke grup ini.'));
+          setError(
+            localizeServerMessage(data.error, lang) ||
+              (isEn ? 'You do not have access to this group.' : 'Tidak memiliki akses ke grup ini.'),
+          );
           return;
         }
         setDetail(data);
@@ -162,7 +169,10 @@ export function TenantInfoPage({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error || (isEn ? 'Failed to update group info.' : 'Gagal memperbarui info grup.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to update group info.' : 'Gagal memperbarui info grup.'),
+        );
         return;
       }
       setNotice(isEn ? 'Group info updated.' : 'Info grup berhasil diperbarui.');
@@ -193,14 +203,18 @@ export function TenantInfoPage({
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error || (isEn ? 'Failed to add member.' : 'Gagal menambahkan anggota.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to add member.' : 'Gagal menambahkan anggota.'),
+        );
         return;
       }
       setIdentifier('');
+      const locMsg = localizeServerMessage(data.message, lang);
       setNotice(
         data.invite_token
-          ? `${data.message || (isEn ? 'Invite created.' : 'Undangan dibuat.')} ${isEn ? 'Invite token:' : 'Token undangan:'} ${data.invite_token}`
-          : data.message || (isEn ? 'Member added successfully.' : 'Anggota berhasil ditambahkan.'),
+          ? `${locMsg || (isEn ? 'Invite created.' : 'Undangan dibuat.')} ${isEn ? 'Invite token:' : 'Token undangan:'} ${data.invite_token}`
+          : locMsg || (isEn ? 'Member added successfully.' : 'Anggota berhasil ditambahkan.'),
       );
       await loadDetail(slug);
     } finally {
@@ -227,10 +241,16 @@ export function TenantInfoPage({
       );
       const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
       if (!res.ok) {
-        setError(data.error || (isEn ? 'Failed to update member.' : 'Gagal memperbarui anggota.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to update member.' : 'Gagal memperbarui anggota.'),
+        );
         return;
       }
-      setNotice(data.message || (isEn ? 'Membership updated.' : 'Perubahan keanggotaan disimpan.'));
+      setNotice(
+        localizeServerMessage(data.message, lang) ||
+          (isEn ? 'Membership updated.' : 'Perubahan keanggotaan disimpan.'),
+      );
       await loadDetail(slug);
     } finally {
       setBusyMemberId(null);
@@ -249,7 +269,10 @@ export function TenantInfoPage({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error || (isEn ? 'Failed to leave group.' : 'Gagal keluar dari grup.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to leave group.' : 'Gagal keluar dari grup.'),
+        );
         return;
       }
       onNavigate('/grup');

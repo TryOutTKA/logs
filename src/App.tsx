@@ -62,6 +62,7 @@ import { GuideFaqPage, type GuideSlug } from './components/GuideFaqPage';
 import { resolveRouteSeo, SITE_ORIGIN } from './seo/routeSeo';
 import { dedupeEntries, getPrevMonthYear } from './utils/moneyInsights';
 import type { TenantSummary, TimelineScope } from './utils/gariswaktu';
+import { localizeServerMessage } from './utils/localizeServerMessage';
 
 const DEMO_STORAGE_KEY = 'logs_my_id_demo_entries_v1';
 const DEMO_LANG_KEY = 'logs_my_id_demo_lang_v1';
@@ -577,7 +578,8 @@ export default function App() {
       const data = (await res.json()) as { token?: string; user?: UserProfile; error?: string };
       if (!res.ok || !data.user) {
         showToast(
-          data.error || (lang === 'en' ? 'Google sign-in failed.' : 'Login Google gagal.'),
+          localizeServerMessage(data.error, lang) ||
+            (lang === 'en' ? 'Google sign-in failed.' : 'Login Google gagal.'),
           'err',
         );
         return;
@@ -606,7 +608,8 @@ export default function App() {
       const data = (await res.json()) as { token?: string; user?: UserProfile; error?: string };
       if (!res.ok || !data.user) {
         showToast(
-          data.error || (lang === 'en' ? 'Demo sign-in unavailable.' : 'Login akun demo gagal.'),
+          localizeServerMessage(data.error, lang) ||
+            (lang === 'en' ? 'Demo sign-in unavailable.' : 'Login akun demo gagal.'),
           'err',
         );
         return;
@@ -650,7 +653,7 @@ export default function App() {
     });
     const data = (await res.json()) as { user?: UserProfile; error?: string };
     if (!res.ok || !data.user) {
-      return { ok: false, error: data.error };
+      return { ok: false, error: localizeServerMessage(data.error, lang) };
     }
     setUser(data.user);
     return { ok: true };
@@ -726,7 +729,10 @@ export default function App() {
         error?: string;
       };
       if (!res.ok || !data.entry) {
-        setFormError(data.error || (lang === 'en' ? 'Failed to save entry.' : 'Gagal menyimpan catatan.'));
+        setFormError(
+          localizeServerMessage(data.error, lang) ||
+            (lang === 'en' ? 'Failed to save entry.' : 'Gagal menyimpan catatan.'),
+        );
         return false;
       }
       setEntries((prev) => [...prev, data.entry!]);
@@ -831,7 +837,10 @@ export default function App() {
       });
       const data = (await res.json()) as { entry?: DiaryEntry; error?: string };
       if (!res.ok || !data.entry) {
-        setFormError(data.error || (lang === 'en' ? 'Failed to update.' : 'Gagal memperbarui catatan.'));
+        setFormError(
+          localizeServerMessage(data.error, lang) ||
+            (lang === 'en' ? 'Failed to update.' : 'Gagal memperbarui catatan.'),
+        );
         return false;
       }
       setEntries((prev) => prev.map((it) => (it.id === id ? data.entry! : it)));

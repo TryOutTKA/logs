@@ -199,8 +199,8 @@ function AboutContent({
               Unlike cluttered note apps that mix social feeds, heavy trackers, or complex setup
               steps, <strong>logs.my.id</strong> runs directly in the browser with Google Sign-In
               and keeps every new account <strong>private by default</strong>. Users choose
-              independently whether to share their calendar summary, timeline notes, Rupiah amounts,
-              or menstrual logs on <code className="font-mono text-sm">logs.my.id/@username</code>.
+              independently whether to share their calendar summary, timeline notes, monetary
+              amounts, or menstrual logs on <code className="font-mono text-sm">logs.my.id/@username</code>.
             </>
           ) : (
             <>
@@ -677,7 +677,7 @@ function PrivacyContent({
           <li>
             <strong>{isEn ? 'Daily Journal Entries:' : 'Data Catatan Harian:'}</strong>{' '}
             {isEn
-              ? 'Date, hour:minute timestamp, category (meals, drinks, spending, income, menstrual, work, diary), optional Rupiah amount, note text, and per-entry visibility flag stored in the Cloudflare D1 database (logsmyid-db).'
+              ? 'Date, hour:minute timestamp, category (meals, drinks, spending, income, menstrual, work, diary), optional currency amount, note text, and per-entry visibility flag stored in the Cloudflare D1 database (logsmyid-db).'
               : 'Tanggal, jam:menit, kategori (makan, minum, belanja, uang masuk, menstrual, pekerjaan, diary), nominal Rupiah opsional, isi catatan, serta status publik/privat tiap entri yang disimpan pada basis data Cloudflare D1 (logsmyid-db).'}
           </li>
           <li>

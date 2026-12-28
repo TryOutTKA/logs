@@ -255,3 +255,31 @@ export function localizeCoarseDateLabel(raw: string, lang: UiLang = 'id'): strin
   if (!raw || lang !== 'en') return raw;
   return raw.replace(/\b([A-Za-z]+)\b/g, (tok) => DAY_ID_TO_EN[tok] || MONTH_ID_TO_EN[tok] || tok);
 }
+
+const CARD_ALIAS_PREFIX_EN: Record<string, string> = {
+  Makan: 'Meals',
+  Minum: 'Drinks',
+  Pekerjaan: 'Work',
+  Olahraga: 'Exercise',
+  'Belajar & Baca': 'Study & Reading',
+  Belajar: 'Study',
+  Ibadah: 'Worship',
+  Diary: 'Diary',
+  Hobi: 'Hobby',
+  Karyawan: 'Employee',
+  Mahasiswa: 'Student',
+  'Ibu Rumah Tangga': 'Homemaker',
+  'Pedagang / Usaha Kecil': 'Small Business',
+  'Pekerja Lepas': 'Freelancer',
+  Lainnya: 'Other',
+};
+
+export function localizeCardAlias(raw: string, lang: UiLang = 'id'): string {
+  if (!raw || lang !== 'en') return raw;
+  const sep = ' · ';
+  const idx = raw.indexOf(sep);
+  if (idx === -1) return CARD_ALIAS_PREFIX_EN[raw] || raw;
+  const prefix = raw.slice(0, idx);
+  const rest = raw.slice(idx);
+  return `${CARD_ALIAS_PREFIX_EN[prefix] || prefix}${rest}`;
+}

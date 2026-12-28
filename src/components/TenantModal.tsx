@@ -10,6 +10,7 @@ import {
   type TenantSummary,
   type TenantVisibility,
 } from '../utils/gariswaktu';
+import { localizeServerMessage } from '../utils/localizeServerMessage';
 
 interface TenantModalProps {
   open: boolean;
@@ -71,7 +72,10 @@ export function TenantModal({ open, authToken, lang = 'id', onClose, onCreated }
         error?: string;
       };
       if (!res.ok || !data.tenant) {
-        setError(data.error || (isEn ? 'Failed to create group.' : 'Gagal membuat grup.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to create group.' : 'Gagal membuat grup.'),
+        );
         return;
       }
       setName('');

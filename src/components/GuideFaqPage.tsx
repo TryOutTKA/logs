@@ -30,7 +30,7 @@ export function GuideFaqPage({ slug, lang, onNavigate }: GuideFaqPageProps) {
           tags: 'Groceries · Bills · Family Savings',
         },
         {
-          title: 'Small Business & Coffee Stand Owners (UMKM)',
+          title: 'Small Business & Coffee Stand Owners (SMEs)',
           desc: 'Record early-morning market ingredient purchases separately from daily closing cash intake so real profit margins remain clear at month end.',
           tags: 'Inventory · Daily Cash In · Operating Cost',
         },
