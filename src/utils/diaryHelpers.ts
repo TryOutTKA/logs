@@ -285,6 +285,20 @@ export function makeCustomCategoryId(label: string, existing: CustomCategory[] =
   return `${root}_${n}`;
 }
 
+export function isSafeHttpsAvatarUrl(raw: unknown): boolean {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 300 || /[<>"'\s`]/.test(s)) return false;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (/\.svg(?:$|\?)/i.test(parsed.pathname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeCustomCategories(input: unknown): CustomCategory[] {
   if (!Array.isArray(input)) return [];
   const colorSet = new Set<string>(CUSTOM_COLOR_KEYS);
@@ -295,7 +309,10 @@ export function sanitizeCustomCategories(input: unknown): CustomCategory[] {
     if (!item || typeof item !== 'object') continue;
     const raw = item as Record<string, unknown>;
     const id = String(raw.id || '').trim().toLowerCase();
-    const label = String(raw.label || '').trim().slice(0, 32);
+    const label = String(raw.label || '')
+      .replace(/[\x00-\x1f\x7f<>]/g, '')
+      .trim()
+      .slice(0, 32);
     if (!isCustomCategoryId(id) || !label || seen.has(id)) continue;
     const colorRaw = String(raw.color || 'emerald').trim();
     const color = (colorSet.has(colorRaw) ? colorRaw : 'emerald') as CategoryColorKey;
@@ -503,17 +520,104 @@ export function emailToAlias(email: string): string {
     .slice(0, 64);
 }
 
-export function normalizePhoneAlias(raw: string): string {
+export const DEFAULT_PHONE_CC = '62';
+
+export const PHONE_COUNTRY_CODES: Array<{
+  cc: string;
+  iso: string;
+  idName: string;
+  enName: string;
+}> = [
+  { cc: '62', iso: 'ID', idName: 'Indonesia', enName: 'Indonesia' },
+  { cc: '65', iso: 'SG', idName: 'Singapura', enName: 'Singapore' },
+  { cc: '60', iso: 'MY', idName: 'Malaysia', enName: 'Malaysia' },
+  { cc: '1', iso: 'US', idName: 'AS / Kanada', enName: 'US / Canada' },
+  { cc: '44', iso: 'GB', idName: 'Inggris', enName: 'UK' },
+  { cc: '81', iso: 'JP', idName: 'Jepang', enName: 'Japan' },
+  { cc: '61', iso: 'AU', idName: 'Australia', enName: 'Australia' },
+  { cc: '82', iso: 'KR', idName: 'Korea Selatan', enName: 'South Korea' },
+  { cc: '86', iso: 'CN', idName: 'Tiongkok', enName: 'China' },
+  { cc: '66', iso: 'TH', idName: 'Thailand', enName: 'Thailand' },
+  { cc: '966', iso: 'SA', idName: 'Arab Saudi', enName: 'Saudi Arabia' },
+  { cc: '63', iso: 'PH', idName: 'Filipina', enName: 'Philippines' },
+  { cc: '91', iso: 'IN', idName: 'India', enName: 'India' },
+  { cc: '852', iso: 'HK', idName: 'Hong Kong', enName: 'Hong Kong' },
+  { cc: '886', iso: 'TW', idName: 'Taiwan', enName: 'Taiwan' },
+  { cc: '49', iso: 'DE', idName: 'Jerman', enName: 'Germany' },
+  { cc: '33', iso: 'FR', idName: 'Prancis', enName: 'France' },
+];
+
+const SORTED_PHONE_CCS = PHONE_COUNTRY_CODES.slice().sort((a, b) => b.cc.length - a.cc.length);
+
+export function detectPhoneCountryCode(raw: string, fallback: string = DEFAULT_PHONE_CC): string {
+  const s = String(raw || '').trim();
+  const digits = s.replace(/\D+/g, '');
+  if (!digits) return fallback;
+  const cleaned = digits.startsWith('00') ? digits.slice(2) : digits;
+  if (cleaned.startsWith('0')) return fallback;
+  for (const item of SORTED_PHONE_CCS) {
+    if (cleaned.startsWith(item.cc) && cleaned.length >= item.cc.length + 7) {
+      return item.cc;
+    }
+  }
+  return fallback;
+}
+
+export function stripPhoneCountryCode(raw: string, cc: string): string {
   const digits = String(raw || '').replace(/\D+/g, '');
   if (!digits) return '';
-  if (digits.startsWith('62') && digits.length >= 10) {
-    return `0${digits.slice(2)}`.slice(0, 16);
+  const cleaned = digits.startsWith('00') ? digits.slice(2) : digits;
+  if (cleaned.startsWith('0')) return cleaned.replace(/^0+/, '');
+  const cleanCc = String(cc || '').replace(/\D+/g, '');
+  if (cleanCc && cleaned.startsWith(cleanCc) && cleaned.length >= cleanCc.length + 7) {
+    return cleaned.slice(cleanCc.length);
+  }
+  return cleaned;
+}
+
+export function normalizePhoneAlias(raw: string, defaultCc: string = DEFAULT_PHONE_CC): string {
+  const trimmed = String(raw || '').trim();
+  const hadPlus = trimmed.startsWith('+');
+  let digits = trimmed.replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00') && digits.length > 4) {
+    digits = digits.slice(2);
+  }
+  if (hadPlus) {
+    return digits.slice(0, 16);
+  }
+  const cleanCc = String(defaultCc || DEFAULT_PHONE_CC).replace(/\D+/g, '') || DEFAULT_PHONE_CC;
+  if (digits.startsWith('0')) {
+    return `${cleanCc}${digits.replace(/^0+/, '')}`.slice(0, 16);
   }
   return digits.slice(0, 16);
 }
 
-export function isValidPhoneAlias(raw: string): boolean {
-  const digits = normalizePhoneAlias(raw);
+export function normalizePhoneWithCC(cc: string, localInput: string): string {
+  const trimmed = String(localInput || '').trim();
+  if (!trimmed) return '';
+  const hadPlus = trimmed.startsWith('+');
+  let digits = trimmed.replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00') && digits.length > 4) {
+    return digits.slice(2).slice(0, 16);
+  }
+  if (hadPlus) {
+    return digits.slice(0, 16);
+  }
+  const cleanCc = String(cc || DEFAULT_PHONE_CC).replace(/\D+/g, '') || DEFAULT_PHONE_CC;
+  if (digits.startsWith('0')) {
+    return `${cleanCc}${digits.replace(/^0+/, '')}`.slice(0, 16);
+  }
+  // Avoid double-prefixing if user already pasted full number starting with selected CC
+  if (digits.startsWith(cleanCc) && digits.length >= cleanCc.length + 7) {
+    return digits.slice(0, 16);
+  }
+  return `${cleanCc}${digits}`.slice(0, 16);
+}
+
+export function isValidPhoneAlias(raw: string, defaultCc: string = DEFAULT_PHONE_CC): boolean {
+  const digits = normalizePhoneAlias(raw, defaultCc);
   return digits.length === 0 || (digits.length >= 8 && digits.length <= 16);
 }
 
@@ -865,6 +969,17 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
 
   const list: DiaryEntry[] = [];
   let seq = 1;
+  const mHash = Math.abs(Math.sin((year * 12 + monthIdx + 1) * 1.73));
+  const iHash = Math.abs(Math.cos((year * 12 + monthIdx + 1) * 1.19));
+  const expenseFactor = 0.85 + mHash * 0.3;
+  const roundExp = (n: number) =>
+    n > 0 ? Math.max(1000, Math.round((n * expenseFactor) / 1000) * 1000) : 0;
+  const roundInc = (n: number, isSalary: boolean) => {
+    if (n <= 0) return 0;
+    if (isSalary) return n;
+    const f = 0.8 + iHash * 0.45;
+    return Math.max(50000, Math.round((n * f) / 25000) * 25000);
+  };
 
   for (let d = 1; d <= effectiveMax; d++) {
     const dk = makeDateKey(year, monthIdx, d);
@@ -878,7 +993,7 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
       entry_date: dk,
       entry_time: morning.t,
       category: 'makan',
-      amount: morning.a,
+      amount: roundExp(morning.a),
       note: morning.x,
       is_public: true,
       isSeed: true,
@@ -888,7 +1003,7 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
       entry_date: dk,
       entry_time: drink.t,
       category: 'minum',
-      amount: drink.a,
+      amount: roundExp(drink.a),
       note: drink.x,
       is_public: true,
       isSeed: true,
@@ -898,7 +1013,7 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
       entry_date: dk,
       entry_time: lunch.t,
       category: 'makan',
-      amount: lunch.a,
+      amount: roundExp(lunch.a),
       note: lunch.x,
       is_public: true,
       isSeed: true,
@@ -910,7 +1025,7 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
         entry_date: dk,
         entry_time: incomeNotes[d].t,
         category: 'uang_masuk',
-        amount: incomeNotes[d].a,
+        amount: roundInc(incomeNotes[d].a, d === 1),
         note: incomeNotes[d].x,
         is_public: true,
         isSeed: true,
@@ -948,7 +1063,7 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
         entry_date: dk,
         entry_time: shop.t,
         category: 'belanja',
-        amount: shop.a,
+        amount: roundExp(shop.a),
         note: shop.x,
         is_public: true,
         isSeed: true,
@@ -961,7 +1076,7 @@ export function generateDemoMonthEntries(year: number, monthIdx: number, lang: U
         entry_date: dk,
         entry_time: dinner.t,
         category: 'makan',
-        amount: dinner.a,
+        amount: roundExp(dinner.a),
         note: dinner.x,
         is_public: true,
         isSeed: true,

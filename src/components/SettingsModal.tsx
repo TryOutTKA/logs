@@ -15,12 +15,16 @@ import {
   CURRENCY_OPTIONS,
   DEFAULT_CURRENCY_CODE,
   DEFAULT_ENABLED_CATEGORIES,
+  DEFAULT_PHONE_CC,
+  detectPhoneCountryCode,
   emailToAlias,
   getAllOrderedCategories,
   getCategoryMeta,
-  normalizePhoneAlias,
+  normalizePhoneWithCC,
+  PHONE_COUNTRY_CODES,
   sanitizeCurrencyCode,
   sanitizeCustomCategories,
+  stripPhoneCountryCode,
 } from '../utils/diaryHelpers';
 import { CategoryPrefsEditor } from './CategoryPrefsEditor';
 
@@ -56,7 +60,15 @@ export function SettingsModal({
   const isEn = lang === 'en';
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [username, setUsername] = useState(user.username);
-  const [phone, setPhone] = useState(user.phone || '');
+  const [phoneCc, setPhoneCc] = useState(() =>
+    user.phone ? detectPhoneCountryCode(user.phone, DEFAULT_PHONE_CC) : DEFAULT_PHONE_CC,
+  );
+  const [phone, setPhone] = useState(() => {
+    const initialCc = user.phone
+      ? detectPhoneCountryCode(user.phone, DEFAULT_PHONE_CC)
+      : DEFAULT_PHONE_CC;
+    return user.phone ? stripPhoneCountryCode(user.phone, initialCc) : '';
+  });
   const [aliasEmailPublic, setAliasEmailPublic] = useState(Boolean(user.alias_email_public));
   const [aliasPhonePublic, setAliasPhonePublic] = useState(Boolean(user.alias_phone_public));
   const [displayName, setDisplayName] = useState(user.display_name);
@@ -94,7 +106,11 @@ export function SettingsModal({
     if (!open) return;
     setTab(initialTab);
     setUsername(user.username);
-    setPhone(user.phone || '');
+    const nextCc = user.phone
+      ? detectPhoneCountryCode(user.phone, DEFAULT_PHONE_CC)
+      : DEFAULT_PHONE_CC;
+    setPhoneCc(nextCc);
+    setPhone(user.phone ? stripPhoneCountryCode(user.phone, nextCc) : '');
     setAliasEmailPublic(Boolean(user.alias_email_public));
     setAliasPhonePublic(Boolean(user.alias_phone_public));
     setDisplayName(user.display_name);
@@ -134,8 +150,22 @@ export function SettingsModal({
   if (!open) return null;
 
   const emailAlias = emailToAlias(user.email);
-  const normalizedPhone = normalizePhoneAlias(phone);
+  const normalizedPhone = normalizePhoneWithCC(phoneCc, phone);
   const canEnablePhoneAlias = normalizedPhone.length >= 8 && normalizedPhone.length <= 16;
+
+  const handlePhoneInputChange = (rawValue: string) => {
+    const filtered = rawValue.replace(/[^0-9+\-\s]/g, '');
+    const trimmed = filtered.trim();
+    if (trimmed.startsWith('+') || trimmed.startsWith('00')) {
+      const detected = detectPhoneCountryCode(trimmed, '');
+      if (detected) {
+        setPhoneCc(detected);
+        setPhone(stripPhoneCountryCode(trimmed, detected));
+        return;
+      }
+    }
+    setPhone(filtered);
+  };
 
   const copyAliasUrl = async (alias: string) => {
     const fullUrl = `https://logs.my.id/@${alias}`;
@@ -310,19 +340,33 @@ export function SettingsModal({
                 <label htmlFor="prof-phone" className="block text-xs font-semibold text-slate-700 mb-1">
                   {isEn ? 'Phone Number for Alias (optional)' : 'Nomor HP untuk Alias (opsional)'}
                 </label>
-                <input
-                  id="prof-phone"
-                  type="tel"
-                  maxLength={20}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/[^0-9+\-\s]/g, ''))}
-                  placeholder="08156677668"
-                  className="w-full h-10 px-3 text-sm font-mono rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
-                />
+                <div className="flex items-center h-10 rounded-lg border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-emerald-600/30 focus-within:border-emerald-600 overflow-hidden">
+                  <select
+                    aria-label={isEn ? 'Country code without plus' : 'Kode negara tanpa tanda plus'}
+                    value={phoneCc}
+                    onChange={(e) => setPhoneCc(e.target.value)}
+                    className="h-full pl-2.5 pr-1.5 text-xs font-mono font-bold text-slate-800 bg-slate-50 border-r border-slate-200 focus:outline-none cursor-pointer shrink-0"
+                  >
+                    {PHONE_COUNTRY_CODES.map((opt) => (
+                      <option key={opt.cc} value={opt.cc}>
+                        {opt.cc} · {opt.iso}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    id="prof-phone"
+                    type="tel"
+                    maxLength={20}
+                    value={phone}
+                    onChange={(e) => handlePhoneInputChange(e.target.value)}
+                    placeholder={phoneCc === '62' ? '8156677668' : '91234567'}
+                    className="w-full h-full px-3 text-sm font-mono text-slate-900 focus:outline-none"
+                  />
+                </div>
                 <p className="text-[11px] text-slate-500 mt-1">
                   {isEn
-                    ? 'Digits only (8–16). Used only if you enable the phone alias below.'
-                    : '8–16 digit angka. Hanya aktif sebagai tautan publik jika Anda centang di bawah.'}
+                    ? 'Stored with country code (no +) so URLs stay clean & unique globally. Pasting 08... or +62... auto-converts.'
+                    : 'Disimpan dengan kode negara tanpa + agar tautan rapi & unik global (mis. 628156677668). Tempel 08... atau +62... akan dikonversi otomatis.'}
                 </p>
               </div>
 
@@ -493,8 +537,8 @@ export function SettingsModal({
                         {canEnablePhoneAlias
                           ? `logs.my.id/@${normalizedPhone}`
                           : isEn
-                            ? 'Enter a valid phone number above first (e.g. 08156677668)'
-                            : 'Isi nomor HP valid di atas terlebih dulu (contoh: 08156677668)'}
+                            ? 'Enter a valid phone number above first (e.g. 628156677668)'
+                            : 'Isi nomor HP valid di atas terlebih dulu (contoh: 628156677668)'}
                       </span>
                     </div>
                   </label>
