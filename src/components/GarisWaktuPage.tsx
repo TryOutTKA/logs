@@ -19,6 +19,7 @@ import type { BuiltInCategory, UiLang, UserProfile } from '../types';
 import { CAT_META, getCategoryMeta } from '../utils/diaryHelpers';
 import {
   getReportReasonOptions,
+  localizeCardAlias,
   localizeCoarseDateLabel,
   type AdminTimelineComment,
   type CommentAdminStatus,
@@ -29,6 +30,7 @@ import {
   type TimelineComment,
   type TimelineScope,
 } from '../utils/gariswaktu';
+import { localizeServerMessage } from '../utils/localizeServerMessage';
 import { TenantModal } from './TenantModal';
 
 interface GarisWaktuPageProps {
@@ -241,7 +243,10 @@ export function GarisWaktuPage({
       };
       if (!res.ok) {
         setCards([]);
-        setFeedError(data.error || (isEn ? 'Failed to load timeline.' : 'Gagal memuat garis waktu.'));
+        setFeedError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to load timeline.' : 'Gagal memuat garis waktu.'),
+        );
         return;
       }
       setCards(data.cards || []);
@@ -250,7 +255,7 @@ export function GarisWaktuPage({
     } finally {
       setLoadingFeed(false);
     }
-  }, [scope, selectedTenantSlug, authHeaders, isEn]);
+  }, [scope, selectedTenantSlug, authHeaders, isEn, lang]);
 
   useEffect(() => {
     if (tab === 'timeline') void loadFeed();
@@ -277,7 +282,9 @@ export function GarisWaktuPage({
         if (!res.ok) {
           setCommentErrorMap((prev) => ({
             ...prev,
-            [cardId]: data.error || (isEn ? 'Failed to load comments.' : 'Gagal memuat komentar.'),
+            [cardId]:
+              localizeServerMessage(data.error, lang) ||
+              (isEn ? 'Failed to load comments.' : 'Gagal memuat komentar.'),
           }));
           return;
         }
@@ -291,7 +298,7 @@ export function GarisWaktuPage({
         setCommentsLoadingMap((prev) => ({ ...prev, [cardId]: false }));
       }
     },
-    [authHeaders, isEn],
+    [authHeaders, isEn, lang],
   );
 
   const toggleComments = (cardId: number) => {
@@ -331,7 +338,9 @@ export function GarisWaktuPage({
       if (!res.ok) {
         setCommentErrorMap((prev) => ({
           ...prev,
-          [cardId]: data.error || (isEn ? 'Failed to send comment.' : 'Gagal mengirim komentar.'),
+          [cardId]:
+            localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to send comment.' : 'Gagal mengirim komentar.'),
         }));
         return;
       }
@@ -340,7 +349,7 @@ export function GarisWaktuPage({
       setCommentNoticeMap((prev) => ({
         ...prev,
         [cardId]:
-          data.message ||
+          localizeServerMessage(data.message, lang) ||
           (isEn
             ? 'Comment sent. Waiting for admin approval and entry owner publish.'
             : 'Komentar dikirim. Menunggu persetujuan admin atau publikasi pemilik entry.'),
@@ -366,7 +375,9 @@ export function GarisWaktuPage({
       if (!res.ok) {
         setReportedMap((prev) => ({
           ...prev,
-          [cardId]: data.error || (isEn ? 'Failed to submit report.' : 'Gagal melapor.'),
+          [cardId]:
+            localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to submit report.' : 'Gagal melapor.'),
         }));
       } else if (data.hidden) {
         setCards((prev) => prev.filter((c) => c.id !== cardId));
@@ -414,7 +425,8 @@ export function GarisWaktuPage({
       };
       if (!res.ok) {
         setInboxError(
-          data.error || (isEn ? 'Failed to load incoming comments.' : 'Gagal memuat komentar masuk.'),
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to load incoming comments.' : 'Gagal memuat komentar masuk.'),
         );
         return;
       }
@@ -422,7 +434,7 @@ export function GarisWaktuPage({
     } finally {
       setLoadingInbox(false);
     }
-  }, [user, authHeaders, isEn]);
+  }, [user, authHeaders, isEn, lang]);
 
   const handleOwnerModerate = async (commentId: number, action: 'publish' | 'delete') => {
     setOwnerBusyId(commentId);
@@ -439,7 +451,8 @@ export function GarisWaktuPage({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setInboxError(
-          data.error || (isEn ? 'Failed to process comment.' : 'Gagal memproses komentar.'),
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to process comment.' : 'Gagal memproses komentar.'),
         );
         return;
       }
@@ -466,7 +479,7 @@ export function GarisWaktuPage({
       if (!res.ok) {
         setModComments([]);
         setModError(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn ? 'Moderation access is unavailable.' : 'Akses moderasi tidak tersedia.'),
         );
         return;
@@ -476,7 +489,7 @@ export function GarisWaktuPage({
     } finally {
       setLoadingMod(false);
     }
-  }, [modStatus, modTenantFilter, authHeaders, isEn]);
+  }, [modStatus, modTenantFilter, authHeaders, isEn, lang]);
 
   const handleAdminModerate = async (commentId: number, action: 'approve' | 'reject' | 'hide') => {
     setModBusyId(commentId);
@@ -493,7 +506,8 @@ export function GarisWaktuPage({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setModError(
-          data.error || (isEn ? 'Failed to moderate comment.' : 'Gagal memoderasi komentar.'),
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to moderate comment.' : 'Gagal memoderasi komentar.'),
         );
         return;
       }
@@ -1165,7 +1179,7 @@ export function GarisWaktuPage({
                         </span>
                         <span className="text-slate-500">
                           {isEn ? ' · on ' : ' · pada '}
-                          {item.card_alias} ({localizeCoarseDateLabel(item.card_date_label, lang)})
+                          {localizeCardAlias(item.card_alias, lang)} ({localizeCoarseDateLabel(item.card_date_label, lang)})
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1347,10 +1361,10 @@ export function GarisWaktuPage({
                           {isEn ? `User #${item.author_user_id}` : `Pengguna #${item.author_user_id}`}
                         </span>
                         <span className="text-slate-500">
-                          {' '}· {item.card_alias} ({localizeCoarseDateLabel(item.card_date_label, lang)}) ·{' '}
+                          {' '}· {localizeCardAlias(item.card_alias, lang)} ({localizeCoarseDateLabel(item.card_date_label, lang)}) ·{' '}
                           {item.tenant_slug
                             ? `${isEn ? 'group' : 'grup'}:${item.tenant_slug}`
-                            : item.visibility_scope}
+                            : scopeLabels[item.visibility_scope]}
                         </span>
                       </div>
                       <span

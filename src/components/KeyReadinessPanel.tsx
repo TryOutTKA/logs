@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { UiLang } from '../types';
+import { localizeServerMessage } from '../utils/localizeServerMessage';
 
 type ReadinessStatus = 'ready' | 'degraded' | 'blocked';
 type KeyCheckStatus = 'ok' | 'missing' | 'warning' | 'invalid';
@@ -146,7 +147,7 @@ export function KeyReadinessPanel({ lang }: KeyReadinessPanelProps) {
       if (!res.ok) {
         setAdminKeys(null);
         setAdminError(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn
               ? 'Founder Admin access required (sign in with ADMIN_EMAILS or enter ADMIN_SECRET).'
               : 'Butuh akses Founder Admin (login dengan ADMIN_EMAILS atau masukkan ADMIN_SECRET).'),

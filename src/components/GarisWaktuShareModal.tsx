@@ -8,6 +8,7 @@ import {
   type TenantSummary,
   type TimelineScope,
 } from '../utils/gariswaktu';
+import { localizeServerMessage } from '../utils/localizeServerMessage';
 
 interface GarisWaktuShareModalProps {
   open: boolean;
@@ -66,7 +67,10 @@ export function GarisWaktuShareModal({
       if (!res.ok) {
         setPreview(null);
         setSelectedIndices([]);
-        setError(data.error || (isEn ? 'Failed to load preview.' : 'Gagal memuat pratinjau.'));
+        setError(
+          localizeServerMessage(data.error, lang) ||
+            (isEn ? 'Failed to load preview.' : 'Gagal memuat pratinjau.'),
+        );
         return;
       }
       setPreview(data);
@@ -116,7 +120,7 @@ export function GarisWaktuShareModal({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setError(
-          data.error ||
+          localizeServerMessage(data.error, lang) ||
             (isEn
               ? 'Failed to share entries to Timeline.'
               : 'Gagal membagikan entri ke Garis Waktu.'),
@@ -261,13 +265,15 @@ export function GarisWaktuShareModal({
                       ? `${preview.skipped_entries.length} entries auto-skipped:`
                       : `${preview.skipped_entries.length} entri dilewati otomatis:`}
                   </span>{' '}
-                  {preview.skipped_entries.map((s) => `${s.time} (${s.reason})`).join('; ')}
+                  {preview.skipped_entries
+                    .map((s) => `${s.time} (${localizeServerMessage(s.reason, lang)})`)
+                    .join('; ')}
                 </div>
               ) : null}
 
               {!preview.can_submit && preview.reason ? (
                 <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  {preview.reason}
+                  {localizeServerMessage(preview.reason, lang)}
                 </p>
               ) : null}
             </div>
