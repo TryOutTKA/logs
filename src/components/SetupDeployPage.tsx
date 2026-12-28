@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Copy, Download } from 'lucide-react';
 import type { UiLang } from '../types';
+import { KeyReadinessPanel } from './KeyReadinessPanel';
 
 interface DeployBundle {
   databaseName: string;
@@ -100,6 +101,9 @@ export function SetupDeployPage({ lang, onBack }: SetupDeployPageProps) {
           </p>
         </div>
       </section>
+
+      {/* Live Key Readiness Check per Workflow Stage */}
+      <KeyReadinessPanel lang={lang} />
 
       {/* Secrets Table */}
       <section className="bg-white border border-slate-200 rounded-[14px] overflow-hidden">

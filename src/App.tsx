@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ExternalLink,
   LogOut,
+  MoreVertical,
   RotateCcw,
+  Search,
   Settings,
   SlidersHorizontal,
   UserCheck,
@@ -25,6 +27,7 @@ import {
   formatShortDate,
   generateDemoMonthEntries,
   getAllOrderedCategories,
+  getMonthTitle,
   isValidPublicIdentifier,
   makeDateKey,
   makeMonthKey,
@@ -38,29 +41,60 @@ import { CalendarGrid } from './components/CalendarGrid';
 import { CategoryPrefsEditor } from './components/CategoryPrefsEditor';
 import { DayDetailPanel } from './components/DayDetailPanel';
 import { FrontpageHero, LOGS_HERO_THEMES } from './components/FrontpageHero';
-import { FrontpageBenefits, FrontpageSections } from './components/FrontpageSections';
+import { FrontpageSections } from './components/FrontpageSections';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { PublicProfileView } from './components/PublicProfileView';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
+import { AdminPanelPage } from './components/AdminPanelPage';
 import { SetupDeployPage } from './components/SetupDeployPage';
 import { ShareModal } from './components/ShareModal';
 import { SiteFooter } from './components/SiteFooter';
+import { GarisWaktuPage } from './components/GarisWaktuPage';
+import { GarisWaktuShareModal } from './components/GarisWaktuShareModal';
+import { OnboardingFlowCard } from './components/OnboardingFlowCard';
+import { TenantInfoPage } from './components/TenantInfoPage';
+import { TenantModal } from './components/TenantModal';
+import { MoneyInsightsMini } from './components/MoneyInsightsMini';
+import { SearchModal } from './components/SearchModal';
 import { SummaryStrip } from './components/SummaryStrip';
 import { TRUST_SLUGS, TrustPageView, type TrustSlug } from './components/TrustPageView';
+import { dedupeEntries, getPrevMonthYear } from './utils/moneyInsights';
+import type { TenantSummary, TimelineScope } from './utils/gariswaktu';
 
 const DEMO_STORAGE_KEY = 'logs_my_id_demo_entries_v1';
 const DEMO_CAT_PREFS_KEY = 'logs_my_id_demo_cat_prefs_v1';
+const ONBOARDING_DISMISS_PREFIX = 'logs_onboarding_60s_dismissed_v1_';
+const ONBOARDING_METRICS_KEY = 'logs_onboarding_metrics_v1';
 const DEMO_USER_EMAIL = 'nadiademo@gmail.com';
 
 type RouteState =
   | { view: 'home' }
+  | { view: 'admin' }
   | { view: 'setup' }
+  | { view: 'gariswaktu'; scope: TimelineScope; tenantSlug: string }
+  | { view: 'tenant'; slug: string | null }
   | { view: 'trust'; slug: TrustSlug }
   | { view: 'public'; username: string };
 
-function parseRoute(pathname: string): RouteState {
+function parseRoute(pathname: string, search = ''): RouteState {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/admin' || clean.startsWith('/admin/')) return { view: 'admin' };
   if (clean.startsWith('/setup')) return { view: 'setup' };
+  if (clean === '/jejak-harian' || clean === '/gariswaktu') {
+    const qs = new URLSearchParams(search);
+    const rawScope = qs.get('scope');
+    const scope: TimelineScope =
+      rawScope === 'friends' || rawScope === 'tenant' || rawScope === 'grup'
+        ? rawScope === 'grup'
+          ? 'tenant'
+          : rawScope
+        : 'public';
+    const tenantSlug = (qs.get('grup') || qs.get('tenant') || '').trim().toLowerCase();
+    return { view: 'gariswaktu', scope, tenantSlug };
+  }
+  if (clean === '/grup' || clean === '/tenant') return { view: 'tenant', slug: null };
+  const tenantMatch = clean.match(/^\/(?:grup|tenant)\/([a-z0-9][a-z0-9-]{1,47})$/i);
+  if (tenantMatch) return { view: 'tenant', slug: tenantMatch[1].toLowerCase() };
   const slugCandidate = clean.slice(1).toLowerCase() as TrustSlug;
   if (TRUST_SLUGS.includes(slugCandidate)) {
     return { view: 'trust', slug: slugCandidate };
@@ -152,11 +186,25 @@ function loadDemoCatPrefs(): CategoryPrefs {
 
 export default function App() {
   const now = new Date();
-  const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
-  const [lang, setLang] = useState<UiLang>(readInitialLang);
-  const [heroThemeIdx, setHeroThemeIdx] = useState(() =>
-    Math.floor(Math.random() * LOGS_HERO_THEMES.length),
+  const [route, setRoute] = useState<RouteState>(() =>
+    parseRoute(window.location.pathname, window.location.search),
   );
+  const [lang, setLang] = useState<UiLang>(readInitialLang);
+  const [heroThemeIdx, setHeroThemeIdx] = useState(() => {
+    const count = LOGS_HERO_THEMES.length;
+    if (count <= 1) return 0;
+    try {
+      const prevRaw = sessionStorage.getItem('logs_last_hero_theme');
+      const prev = prevRaw !== null ? Number.parseInt(prevRaw, 10) : NaN;
+      const next = Number.isInteger(prev) && prev >= 0 && prev < count
+        ? (prev + 1 + Math.floor(Math.random() * (count - 1))) % count
+        : Math.floor(Math.random() * count);
+      sessionStorage.setItem('logs_last_hero_theme', String(next));
+      return next;
+    } catch {
+      return Math.floor(Math.random() * count);
+    }
+  });
   const heroTheme = LOGS_HERO_THEMES[heroThemeIdx % LOGS_HERO_THEMES.length];
   const [config, setConfig] = useState<PublicConfig>({
     domain: 'logs.my.id',
@@ -183,6 +231,7 @@ export default function App() {
   const [entries, setEntries] = useState<DiaryEntry[]>(() =>
     loadDemoEntries(now.getFullYear(), now.getMonth(), readInitialLang()),
   );
+  const [prevMonthEntries, setPrevMonthEntries] = useState<DiaryEntry[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [formNotice, setFormNotice] = useState('');
@@ -190,8 +239,19 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [garisWaktuModalOpen, setGarisWaktuModalOpen] = useState(false);
+  const [userTenants, setUserTenants] = useState<TenantSummary[]>([]);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [onboardingGroupModalOpen, setOnboardingGroupModalOpen] = useState(false);
+  const [onboardingCreatedGroup, setOnboardingCreatedGroup] = useState<TenantSummary | null>(null);
+  const loginTimestampRef = useRef<number>(Date.now());
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [allSearchEntries, setAllSearchEntries] = useState<DiaryEntry[]>([]);
   const [demoCatPrefs, setDemoCatPrefs] = useState<CategoryPrefs>(() => loadDemoCatPrefs());
   const [demoCatModalOpen, setDemoCatModalOpen] = useState(false);
+  const [demoMenuOpen, setDemoMenuOpen] = useState(false);
+  const demoMenuRef = useRef<HTMLDivElement | null>(null);
   const [shareModal, setShareModal] = useState<{ open: boolean; title: string; text: string }>({
     open: false,
     title: '',
@@ -228,10 +288,11 @@ export default function App() {
     const pathPart = hashIdx >= 0 ? rawPath.slice(0, hashIdx) || '/' : rawPath;
     const hashPart = hashIdx >= 0 ? rawPath.slice(hashIdx + 1) : '';
     const fullTarget = hashPart ? `${pathPart}#${hashPart}` : pathPart;
-    if (window.location.pathname + window.location.hash !== fullTarget) {
+    if (window.location.pathname + window.location.search + window.location.hash !== fullTarget) {
       window.history.pushState({}, '', fullTarget);
     }
-    setRoute(parseRoute(pathPart));
+    const [pOnly, qOnly = ''] = pathPart.split('?');
+    setRoute(parseRoute(pOnly || '/', qOnly ? `?${qOnly}` : ''));
     if (hashPart) {
       setTimeout(() => {
         const el = document.getElementById(hashPart);
@@ -249,6 +310,68 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const openSearch = useCallback(async () => {
+    setSearchOpen(true);
+    if (!user) return;
+    setSearchLoading(true);
+    try {
+      const headers: Record<string, string> = authToken
+        ? { Authorization: `Bearer ${authToken}` }
+        : {};
+      const res = await fetch('/api/entries', { headers });
+      if (res.ok) {
+        const data = (await res.json()) as { entries: DiaryEntry[] };
+        setAllSearchEntries(data.entries || []);
+      }
+    } catch {
+      // ignore network error; fallback to loaded entries
+    } finally {
+      setSearchLoading(false);
+    }
+  }, [user, authToken]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        void openSearch();
+        return;
+      }
+      if (e.key === '/' && !searchOpen && !settingsOpen && !shareModal.open) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        const isEditable =
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          Boolean((e.target as HTMLElement | null)?.isContentEditable);
+        if (!isEditable) {
+          e.preventDefault();
+          void openSearch();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openSearch, searchOpen, settingsOpen, shareModal.open]);
+
+  useEffect(() => {
+    if (!demoMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (demoMenuRef.current && !demoMenuRef.current.contains(ev.target as Node)) {
+        setDemoMenuOpen(false);
+      }
+    };
+    const onEscape = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setDemoMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onEscape);
+    };
+  }, [demoMenuOpen]);
+
   // Sync <html lang> and page title with route & language
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -260,10 +383,30 @@ export default function App() {
       ketentuan: isEn ? 'Terms of Service — logs.my.id' : 'Syarat & Ketentuan — logs.my.id',
       disclaimer: isEn ? 'Disclaimer — logs.my.id' : 'Disclaimer — logs.my.id',
     };
+    const currentCleanPath = window.location.pathname.replace(/\/+$/, '');
+    if (currentCleanPath === '/jejak-harian') {
+      window.history.replaceState({}, '', '/gariswaktu');
+    } else if (currentCleanPath === '/tenant') {
+      window.history.replaceState({}, '', `/grup${window.location.search}`);
+    } else if (currentCleanPath.startsWith('/tenant/')) {
+      window.history.replaceState(
+        {},
+        '',
+        `/grup/${currentCleanPath.slice('/tenant/'.length)}${window.location.search}`,
+      );
+    }
     if (route.view === 'trust') {
       document.title = titles[route.slug];
+    } else if (route.view === 'admin') {
+      document.title = 'Panel Admin — logs.my.id';
     } else if (route.view === 'setup') {
       document.title = isEn ? 'Setup D1 — logs.my.id' : 'Panduan Setup D1 — logs.my.id';
+    } else if (route.view === 'gariswaktu') {
+      document.title = 'Garis Waktu — logs.my.id';
+    } else if (route.view === 'tenant') {
+      document.title = route.slug
+        ? `Grup ${route.slug} — logs.my.id`
+        : 'Grup Saya — logs.my.id';
     } else if (route.view === 'public') {
       document.title = `@${route.username} — logs.my.id`;
     } else {
@@ -272,6 +415,37 @@ export default function App() {
         : 'logs.my.id — Catatan Harian & Diary Kalender 31 Hari';
     }
   }, [lang, route]);
+
+  // Load user's active tenants for sharing modal & sync per-user 60s onboarding state
+  useEffect(() => {
+    if (!user) {
+      setUserTenants([]);
+      setOnboardingDismissed(false);
+      setOnboardingGroupModalOpen(false);
+      setOnboardingCreatedGroup(null);
+      return;
+    }
+    loginTimestampRef.current = Date.now();
+    setOnboardingCreatedGroup(null);
+    try {
+      setOnboardingDismissed(
+        localStorage.getItem(`${ONBOARDING_DISMISS_PREFIX}${user.id}`) === '1',
+      );
+    } catch {
+      setOnboardingDismissed(false);
+    }
+    const headers: Record<string, string> = authToken
+      ? { Authorization: `Bearer ${authToken}` }
+      : {};
+    fetch('/api/tenants', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray((data as { tenants?: TenantSummary[] }).tenants)) {
+          setUserTenants((data as { tenants: TenantSummary[] }).tenants);
+        }
+      })
+      .catch(() => {});
+  }, [user, authToken]);
 
   // Load config + existing HttpOnly session
   useEffect(() => {
@@ -296,17 +470,31 @@ export default function App() {
     return h;
   }, [authToken]);
 
-  // Fetch user's entries from server when signed in
+  // Fetch user's current + previous month entries from server when signed in
   const loadUserEntries = useCallback(
     async (y: number, mIdx: number) => {
       if (!user) return;
       const monthKey = makeMonthKey(y, mIdx);
-      const res = await fetch(`/api/entries?month=${encodeURIComponent(monthKey)}`, {
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { entries: DiaryEntry[] };
+      const prev = getPrevMonthYear(y, mIdx);
+      const prevMonthKey = makeMonthKey(prev.year, prev.monthIdx);
+      const headers: Record<string, string> = authToken
+        ? { Authorization: `Bearer ${authToken}` }
+        : {};
+      const [currRes, prevRes] = await Promise.all([
+        fetch(`/api/entries?month=${encodeURIComponent(monthKey)}`, { headers }),
+        fetch(`/api/entries?month=${encodeURIComponent(prevMonthKey)}`, { headers }).catch(
+          () => null,
+        ),
+      ]);
+      if (currRes.ok) {
+        const data = (await currRes.json()) as { entries: DiaryEntry[] };
         setEntries(data.entries || []);
+      }
+      if (prevRes && prevRes.ok) {
+        const prevData = (await prevRes.json()) as { entries: DiaryEntry[] };
+        setPrevMonthEntries(prevData.entries || []);
+      } else {
+        setPrevMonthEntries([]);
       }
     },
     [user, authToken],
@@ -403,6 +591,8 @@ export default function App() {
     }).catch(() => undefined);
     setAuthToken('');
     setUser(null);
+    setPrevMonthEntries([]);
+    setAllSearchEntries([]);
     setEntries(loadDemoEntries(year, monthIdx, lang));
     showToast(lang === 'en' ? 'Signed out.' : 'Berhasil keluar.');
   };
@@ -432,6 +622,8 @@ export default function App() {
     if (res.ok) {
       setAuthToken('');
       setUser(null);
+      setPrevMonthEntries([]);
+      setAllSearchEntries([]);
       setSettingsOpen(false);
       setEntries(loadDemoEntries(year, monthIdx, lang));
       showToast(lang === 'en' ? 'Account deleted.' : 'Akun berhasil dihapus.');
@@ -512,6 +704,55 @@ export default function App() {
     }
   };
 
+  const recordOnboardingMetric = useCallback((patch: Record<string, unknown>) => {
+    try {
+      const raw = localStorage.getItem(ONBOARDING_METRICS_KEY);
+      const curr = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      localStorage.setItem(
+        ONBOARDING_METRICS_KEY,
+        JSON.stringify({
+          ...curr,
+          ...patch,
+          updated_at: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleDismissOnboarding = useCallback(() => {
+    setOnboardingDismissed(true);
+    if (user) {
+      try {
+        localStorage.setItem(`${ONBOARDING_DISMISS_PREFIX}${user.id}`, '1');
+      } catch {
+        // ignore
+      }
+    }
+  }, [user]);
+
+  const handleOnboardingSaveEntry = async (payload: {
+    entry_date: string;
+    entry_time: string;
+    category: DiaryCategory;
+    amount: number;
+    note: string;
+    is_public: boolean;
+    website: string;
+    turnstileToken: string;
+  }): Promise<boolean> => {
+    const ok = await handleAddEntry(payload);
+    if (ok) {
+      recordOnboardingMetric({
+        time_to_first_log_ms: Math.max(0, Date.now() - loginTimestampRef.current),
+        first_log_category: payload.category,
+        first_log_visibility: 'private',
+      });
+    }
+    return ok;
+  };
+
   const handleUpdateEntry = async (
     id: number | string,
     payload: {
@@ -578,6 +819,7 @@ export default function App() {
     });
     if (res.ok) {
       setEntries((prev) => prev.filter((it) => it.id !== id));
+      setAllSearchEntries((prev) => prev.filter((it) => it.id !== id));
     }
   };
 
@@ -631,6 +873,29 @@ export default function App() {
 
   const monthPrefix = `${makeMonthKey(year, monthIdx)}-`;
   const monthEntries = entries.filter((e) => e.entry_date.startsWith(monthPrefix));
+  const activePrevMonthEntries = useMemo(() => {
+    if (user) return prevMonthEntries;
+    const prev = getPrevMonthYear(year, monthIdx);
+    const prevPrefix = `${makeMonthKey(prev.year, prev.monthIdx)}-`;
+    const cached = entries.filter((e) => e.entry_date.startsWith(prevPrefix));
+    if (cached.length > 0) return cached;
+    return generateDemoMonthEntries(prev.year, prev.monthIdx, lang);
+  }, [user, prevMonthEntries, year, monthIdx, entries, lang]);
+
+  const searchCorpus = useMemo(() => {
+    if (user) {
+      return dedupeEntries([entries, prevMonthEntries, allSearchEntries]);
+    }
+    const extraMonths: DiaryEntry[] = [];
+    for (let back = 1; back <= 3; back += 1) {
+      const dt = new Date(year, monthIdx - back, 1);
+      const mk = `${makeMonthKey(dt.getFullYear(), dt.getMonth())}-`;
+      if (!entries.some((e) => e.entry_date.startsWith(mk))) {
+        extraMonths.push(...generateDemoMonthEntries(dt.getFullYear(), dt.getMonth(), lang));
+      }
+    }
+    return dedupeEntries([entries, extraMonths]);
+  }, [user, entries, prevMonthEntries, allSearchEntries, year, monthIdx, lang]);
   const showFrontpage = route.view === 'home' && !user;
 
   const activeCustomCategories = user
@@ -696,6 +961,45 @@ export default function App() {
         ? `No logs yet on ${formatShortDate(dk, lang)} — tracked with logs.my.id`
         : `Belum ada catatan pada ${formatShortDate(dk, lang)} — dibuat dengan logs.my.id`;
     setShareModal({ open: true, title, text });
+  };
+
+  const openShareInsight = (title: string, text: string) => {
+    setShareModal({ open: true, title, text });
+  };
+
+  const handleJumpToDate = (dk: string) => {
+    const [ys, ms] = dk.split('-');
+    const targetY = Number(ys);
+    const targetM = Number(ms) - 1;
+    if (!Number.isNaN(targetY) && !Number.isNaN(targetM) && (targetY !== year || targetM !== monthIdx)) {
+      setYear(targetY);
+      setMonthIdx(targetM);
+      if (!user) {
+        const prefix = `${makeMonthKey(targetY, targetM)}-`;
+        setEntries((prev) =>
+          prev.some((e) => e.entry_date.startsWith(prefix))
+            ? prev
+            : generateDemoMonthEntries(targetY, targetM, lang),
+        );
+      }
+    }
+    setSelectedDate(dk);
+    setFormNotice('');
+    setFormError('');
+  };
+
+  const handleJumpFromSearch = (entry: DiaryEntry) => {
+    setFilterCat('all');
+    handleJumpToDate(entry.entry_date);
+    setSearchOpen(false);
+    if (route.view !== 'home') {
+      navigate('/');
+    } else if (!user) {
+      setTimeout(() => {
+        const el = document.getElementById('live-demo');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
   };
 
   const handleManageCategories = () => {
@@ -793,6 +1097,41 @@ export default function App() {
               ) : null}
               <button
                 type="button"
+                onClick={() => navigate('/gariswaktu')}
+                className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showFrontpage
+                    ? 'hover:text-white'
+                    : route.view === 'gariswaktu'
+                      ? 'text-emerald-700'
+                      : 'hover:text-emerald-700'
+                }`}
+              >
+                Garis Waktu
+              </button>
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/grup')}
+                  className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    route.view === 'tenant' ? 'text-emerald-700' : 'hover:text-emerald-700'
+                  }`}
+                >
+                  Grup
+                </button>
+              ) : null}
+              {user && (user.admin_role === 'founder' || user.admin_role === 'staff') ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin')}
+                  className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    route.view === 'admin' ? 'text-emerald-700' : 'hover:text-emerald-700'
+                  }`}
+                >
+                  Admin
+                </button>
+              ) : null}
+              <button
+                type="button"
                 onClick={() => navigate('/setup')}
                 className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   showFrontpage
@@ -861,8 +1200,32 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex-1">
-        {route.view === 'setup' ? (
+        {route.view === 'admin' ? (
+          <AdminPanelPage
+            appUser={user}
+            appAuthToken={authToken}
+            onBack={() => navigate('/')}
+          />
+        ) : route.view === 'setup' ? (
           <SetupDeployPage lang={lang} onBack={() => navigate('/')} />
+        ) : route.view === 'gariswaktu' ? (
+          <GarisWaktuPage
+            user={user}
+            authToken={authToken}
+            initialScope={route.scope}
+            initialTenantSlug={route.tenantSlug}
+            onNavigate={navigate}
+            onRequestDemoLogin={() => void handleDemoLogin()}
+            onBack={() => navigate('/')}
+          />
+        ) : route.view === 'tenant' ? (
+          <TenantInfoPage
+            user={user}
+            authToken={authToken}
+            slug={route.slug}
+            onNavigate={navigate}
+            onBack={() => navigate('/')}
+          />
         ) : route.view === 'trust' ? (
           <TrustPageView slug={route.slug} lang={lang} onNavigate={navigate} />
         ) : route.view === 'public' ? (
@@ -895,8 +1258,13 @@ export default function App() {
               className="bg-gradient-to-b from-white via-[#f4f7fc] to-[#eaf0f9] border-b border-slate-200/90 py-12 sm:py-16 scroll-mt-14"
             >
               <div className="max-w-[1280px] mx-auto px-4 sm:px-5">
-                <div className="flex items-end justify-between gap-4 flex-wrap mb-6">
-                  <div className="max-w-[720px]">
+                <div className="flex items-end justify-between gap-4 flex-wrap mb-5">
+                  <div className="max-w-[740px]">
+                    <div className="mb-2 inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                      {lang === 'en'
+                        ? `Demo Mode (sample data ${getMonthTitle(year, monthIdx, lang)})`
+                        : `Mode Demo (contoh data ${getMonthTitle(year, monthIdx, lang)})`}
+                    </div>
                     <h2 className="text-[clamp(24px,2.8vw,34px)] font-extrabold tracking-tight text-slate-900 leading-tight">
                       {lang === 'en'
                         ? 'Try the 31-Day Diary Calendar Live'
@@ -904,18 +1272,102 @@ export default function App() {
                     </h2>
                     <p className="mt-2 text-sm sm:text-[15.5px] text-slate-600 leading-relaxed">
                       {lang === 'en'
-                        ? 'Click any date to inspect hour-by-minute notes, pick from 18 categories, test automatic default selection, or share entries. No login needed to test.'
-                        : 'Klik tanggal untuk melihat catatan jam:menit, pilih dari 18 kategori, coba default kategori otomatis, atau bagikan entri. Bisa dicoba langsung tanpa login.'}
+                        ? 'Click any date to view hour-by-minute notes, pick from 7 core + custom categories (up to 18+ options), or test entries. No login required.'
+                        : 'Klik tanggal untuk melihat catatan jam:menit, pilih dari 7 kategori inti + kategori kustom (hingga 18+ opsi), atau uji tambah catatan. Bisa dicoba langsung tanpa login.'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleResetDemo}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {lang === 'en' ? 'Reset Demo Data' : 'Reset Data Demo'}
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void openSearch()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Search className="h-3.5 w-3.5 text-slate-500" />
+                      <span>{lang === 'en' ? 'Search' : 'Cari'}</span>
+                      <kbd className="hidden sm:inline-block ml-0.5 px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-100 border border-slate-200 rounded">
+                        ⌘K
+                      </kbd>
+                    </button>
+
+                    <div className="relative" ref={demoMenuRef}>
+                      <button
+                        type="button"
+                        onClick={() => setDemoMenuOpen((o) => !o)}
+                        aria-expanded={demoMenuOpen}
+                        aria-haspopup="menu"
+                        aria-label={lang === 'en' ? 'Demo options' : 'Opsi Demo'}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <MoreVertical className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{lang === 'en' ? 'Options' : 'Opsi'}</span>
+                      </button>
+
+                      {demoMenuOpen ? (
+                        <div
+                          role="menu"
+                          className="absolute right-0 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white shadow-lg py-1.5 z-30"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setDemoMenuOpen(false);
+                              handleManageCategories();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                            <span>{lang === 'en' ? 'Manage Categories' : 'Atur Kategori'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setDemoMenuOpen(false);
+                              handleResetDemo();
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                            <span>{lang === 'en' ? 'Reset Demo Data' : 'Reset Data Demo'}</span>
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3-Step 60-Second Onboarding Strip */}
+                <div
+                  className="mb-5 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200 rounded-[14px] border border-slate-200 bg-white"
+                  aria-label={lang === 'en' ? '60-second quick flow' : 'Alur cepat 60 detik'}
+                >
+                  {(lang === 'en'
+                    ? [
+                        { num: '(1)', title: 'Try / Sign in', desc: 'Test directly here or sign in with Google' },
+                        { num: '(2)', title: 'Log 1 item + optional amount', desc: 'Pick category, time, and leave amount blank if unneeded' },
+                        { num: '(3)', title: 'Stay private or Group / Timeline', desc: 'Keep private by default or share to /grup & /gariswaktu' },
+                      ]
+                    : [
+                        { num: '(1)', title: 'Coba / Login', desc: 'Uji langsung di demo ini atau masuk dengan Google' },
+                        { num: '(2)', title: 'Catat 1 item + nominal opsional', desc: 'Pilih kategori, jam:menit, dan nominal boleh kosong' },
+                        { num: '(3)', title: 'Pilih privat atau Grup / Garis Waktu', desc: 'Simpan privat saja atau bagikan saat sudah siap' },
+                      ]
+                  ).map((step) => (
+                    <div key={step.num} className="px-4 py-3 flex items-start gap-2.5">
+                      <span className="text-xs font-mono font-bold text-emerald-700 shrink-0 pt-0.5 tabular-nums">
+                        {step.num}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-bold text-slate-900 leading-snug">
+                          {step.title}
+                        </div>
+                        <p className="text-[12px] text-slate-500 mt-0.5 leading-snug">
+                          {step.desc}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 <SummaryStrip
@@ -953,42 +1405,58 @@ export default function App() {
                     onNextMonth={handleNextMonth}
                     onToday={handleToday}
                     onFilterChange={setFilterCat}
-                    onManageCategories={handleManageCategories}
                   />
 
-                  <DayDetailPanel
-                    selectedDate={selectedDate}
-                    entries={monthEntries}
-                    filterCat={filterCat}
-                    lang={lang}
-                    enabledCategories={activeEnabledCategories}
-                    customCategories={activeCustomCategories}
-                    currencyCode={activeCurrencyCode}
-                    defaultCategory={defaultCatInfo.category}
-                    defaultCategoryReason={defaultCatInfo.reason}
-                    turnstileSiteKey=""
-                    submitting={submitting}
-                    formNotice={formNotice}
-                    formError={formError}
-                    onManageCategories={handleManageCategories}
-                    onAddEntry={handleAddEntry}
-                    onUpdateEntry={handleUpdateEntry}
-                    onDeleteEntry={handleDeleteEntry}
-                    onShareEntry={(e) => openShareEntry(e, false)}
-                    onShareDay={(dk, list) => openShareDay(dk, list, false)}
-                  />
+                  <div className="space-y-4 min-w-0">
+                    <DayDetailPanel
+                      selectedDate={selectedDate}
+                      entries={monthEntries}
+                      filterCat={filterCat}
+                      lang={lang}
+                      sticky={false}
+                      enabledCategories={activeEnabledCategories}
+                      customCategories={activeCustomCategories}
+                      currencyCode={activeCurrencyCode}
+                      defaultCategory={defaultCatInfo.category}
+                      defaultCategoryReason={defaultCatInfo.reason}
+                      turnstileSiteKey=""
+                      submitting={submitting}
+                      formNotice={formNotice}
+                      formError={formError}
+                      onAddEntry={handleAddEntry}
+                      onUpdateEntry={handleUpdateEntry}
+                      onDeleteEntry={handleDeleteEntry}
+                      onShareEntry={(e) => openShareEntry(e, false)}
+                      onShareDay={(dk, list) => openShareDay(dk, list, false)}
+                    />
+
+                    <MoneyInsightsMini
+                      year={year}
+                      monthIdx={monthIdx}
+                      selectedDate={selectedDate}
+                      lang={lang}
+                      entries={monthEntries}
+                      prevMonthEntries={activePrevMonthEntries}
+                      currencyCode={activeCurrencyCode}
+                      customCategories={activeCustomCategories}
+                      collapsible
+                      defaultCollapsed
+                      className="mb-0"
+                      onSelectDate={handleJumpToDate}
+                      onShareInsight={openShareInsight}
+                    />
+                  </div>
                 </div>
-
-                <FrontpageBenefits lang={lang} />
               </div>
             </section>
 
-            {/* Band 3 & 4: 3-Step Guide + Free & Privacy Trust Cards */}
+            {/* Band 3: Consolidated Privacy, Quota-Free & Export Guarantee */}
             <FrontpageSections
               lang={lang}
               onStartClick={() =>
                 config.googleClientId ? scrollToSection('hero-top') : navigate('/setup')
               }
+              onNavigate={navigate}
             />
           </>
         ) : (
@@ -1002,8 +1470,8 @@ export default function App() {
                       {lang === 'en' ? 'Demo Account Active:' : 'Mode Akun Demo:'}
                     </strong>{' '}
                     {lang === 'en'
-                      ? 'Explore the full user panel, 18 categories, privacy toggles, and public aliases:'
-                      : 'Coba panel pengguna lengkap, 18 kategori, kontrol privasi, dan alias publik:'}{' '}
+                      ? 'Explore the full user panel, 7 core + custom categories (18+ options), privacy toggles, and public aliases:'
+                      : 'Coba panel pengguna lengkap, 7 kategori inti + kategori kustom (hingga 18+ opsi), kontrol privasi, dan alias publik:'}{' '}
                     <button
                       type="button"
                       onClick={() => navigate(`/@${user.username}`)}
@@ -1106,6 +1574,17 @@ export default function App() {
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
+                  onClick={() => void openSearch()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5 text-slate-500" />
+                  <span>{lang === 'en' ? 'Search' : 'Cari'}</span>
+                  <kbd className="hidden sm:inline-block ml-0.5 px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-100 border border-slate-200 rounded">
+                    ⌘K
+                  </kbd>
+                </button>
+                <button
+                  type="button"
                   onClick={() => openSettings('categories')}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -1123,6 +1602,48 @@ export default function App() {
               </div>
             </section>
 
+            {user && !onboardingDismissed ? (
+              <OnboardingFlowCard
+                lang={lang}
+                todayDate={makeDateKey(now.getFullYear(), now.getMonth(), now.getDate())}
+                entriesCount={entries.length}
+                enabledCategories={activeEnabledCategories}
+                customCategories={activeCustomCategories}
+                currencyCode={activeCurrencyCode}
+                defaultCategory={defaultCatInfo.category}
+                tenants={userTenants}
+                submitting={submitting}
+                formError={formError}
+                createdGroup={onboardingCreatedGroup}
+                onSaveFirstEntry={handleOnboardingSaveEntry}
+                onOpenCreateGroup={() => {
+                  recordOnboardingMetric({ group_optin: 'open_create_modal' });
+                  setOnboardingGroupModalOpen(true);
+                }}
+                onOpenGroupDirectory={() => {
+                  recordOnboardingMetric({ group_optin: 'open_directory' });
+                  handleDismissOnboarding();
+                  navigate('/grup');
+                }}
+                onOpenGarisWaktu={(groupSlug) => {
+                  recordOnboardingMetric({
+                    completed_60s_flow: true,
+                    next_destination: groupSlug ? 'gariswaktu_grup' : 'gariswaktu',
+                  });
+                  handleDismissOnboarding();
+                  navigate(
+                    groupSlug
+                      ? `/gariswaktu?scope=grup&grup=${encodeURIComponent(groupSlug)}`
+                      : '/gariswaktu',
+                  );
+                }}
+                onDismiss={() => {
+                  recordOnboardingMetric({ completed_60s_flow: true, next_destination: 'calendar' });
+                  handleDismissOnboarding();
+                }}
+              />
+            ) : null}
+
             {/* 4-column Summary Strip */}
             <SummaryStrip
               year={year}
@@ -1132,6 +1653,19 @@ export default function App() {
               entries={monthEntries}
               currencyCode={activeCurrencyCode}
               customCategories={activeCustomCategories}
+            />
+
+            <MoneyInsightsMini
+              year={year}
+              monthIdx={monthIdx}
+              selectedDate={selectedDate}
+              lang={lang}
+              entries={monthEntries}
+              prevMonthEntries={activePrevMonthEntries}
+              currencyCode={activeCurrencyCode}
+              customCategories={activeCustomCategories}
+              onSelectDate={handleJumpToDate}
+              onShareInsight={openShareInsight}
             />
 
             {/* Main 2-column Calendar + Sticky Day Detail Workspace */}
@@ -1179,6 +1713,7 @@ export default function App() {
                 onDeleteEntry={handleDeleteEntry}
                 onShareEntry={(e) => openShareEntry(e, false)}
                 onShareDay={(dk, list) => openShareDay(dk, list, false)}
+                onOpenGarisWaktu={() => setGarisWaktuModalOpen(true)}
               />
             </section>
           </main>
@@ -1195,6 +1730,20 @@ export default function App() {
       />
 
       {/* Modals & Toast */}
+      <SearchModal
+        open={searchOpen}
+        lang={lang}
+        entries={searchCorpus}
+        loadingAll={searchLoading}
+        isDemoMode={!user}
+        currentYear={year}
+        currentMonthIdx={monthIdx}
+        currencyCode={activeCurrencyCode}
+        customCategories={activeCustomCategories}
+        onClose={() => setSearchOpen(false)}
+        onJumpToEntry={handleJumpFromSearch}
+      />
+
       <ShareModal
         open={shareModal.open}
         title={shareModal.title}
@@ -1203,6 +1752,45 @@ export default function App() {
         lang={lang}
         onClose={() => setShareModal((prev) => ({ ...prev, open: false }))}
       />
+
+      {user ? (
+        <GarisWaktuShareModal
+          open={garisWaktuModalOpen}
+          entryDate={selectedDate}
+          authToken={authToken}
+          tenants={userTenants}
+          onClose={() => setGarisWaktuModalOpen(false)}
+          onShared={(s, slug) => {
+            const scopeParam = s === 'tenant' ? 'grup' : s;
+            const qs = slug
+              ? `?scope=${scopeParam}&grup=${encodeURIComponent(slug)}`
+              : `?scope=${scopeParam}`;
+            navigate(`/gariswaktu${qs}`);
+          }}
+        />
+      ) : null}
+
+      {user ? (
+        <TenantModal
+          open={onboardingGroupModalOpen}
+          authToken={authToken}
+          onClose={() => setOnboardingGroupModalOpen(false)}
+          onCreated={(created) => {
+            setUserTenants((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
+            setOnboardingCreatedGroup(created);
+            recordOnboardingMetric({
+              group_optin: 'created',
+              group_type: created.group_type,
+              group_slug: created.slug,
+            });
+            showToast(
+              lang === 'en'
+                ? `Group "${created.name}" created`
+                : `Grup "${created.name}" berhasil dibuat`,
+            );
+          }}
+        />
+      ) : null}
 
       {user ? (
         <SettingsModal

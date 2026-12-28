@@ -8,6 +8,55 @@ import {
   SCHEMA_SQL_CONTENT,
   WRANGLER_TOML_CONTENT,
 } from './server/logsWorker.ts';
+import {
+  evaluateEnvReadiness,
+  formatReadinessLogLines,
+} from './server/envReadiness.ts';
+import {
+  ADMIN_MODERATION_ACTIONS,
+  checkSafeText,
+  COMMENT_ADMIN_STATUS_SET,
+  filterDayEntriesForTimeline,
+  formatCoarseDateLabel,
+  GARISWAKTU_REPORT_REASONS,
+  GARISWAKTU_RULES,
+  generateAnonymousAlias,
+  GROUP_TYPE_SET,
+  inferGroupTypeFromKind,
+  isCommentVisiblePublicly,
+  isEmailAdmin,
+  isValidGarisWaktuRole,
+  isValidTenantSlug,
+  mapGroupTypeToKind,
+  OWNER_MODERATION_ACTIONS,
+  sanitizeTenantSlug,
+  sendAutoHideAlert,
+  TENANT_KIND_SET,
+  TENANT_ROLE_SET,
+  TENANT_VISIBILITY_SET,
+  type CommentAdminStatus,
+  type CommentOwnerStatus,
+  type GarisWaktuRole,
+  type GroupType,
+  type ModerationActorScope,
+  type SafeTimelineEntry,
+  type TenantKind,
+  type TenantMemberRole,
+  type TenantMemberStatus,
+  type TenantVisibility,
+} from './server/gariswaktuRules.ts';
+import {
+  buildOtpAuthUri,
+  consumeRecoveryCode,
+  decryptSecret,
+  encryptSecret,
+  generateQrDataUrl,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashPasscode,
+  verifyPasscode,
+  verifyTotpCode,
+} from './server/totp.ts';
 
 type BuiltInCategory =
   | 'makan'
@@ -56,6 +105,9 @@ type DiaryCategory = BuiltInCategory | string;
 
 type DefaultCategoryMode = 'last_used' | 'most_used' | 'fixed';
 
+type AdminRole = 'none' | 'staff' | 'founder';
+type StaffPermission = 'moderate_comments' | 'suspend_users' | 'view_users_groups';
+
 interface UserRow {
   id: number;
   google_sub: string;
@@ -79,6 +131,12 @@ interface UserRow {
   default_category_mode: DefaultCategoryMode;
   default_category: DiaryCategory;
   last_used_category: DiaryCategory | null;
+  admin_role: AdminRole;
+  staff_permissions: StaffPermission[];
+  allowed_tenant_ids: number[];
+  suspended_at: number | null;
+  suspended_reason: string;
+  suspended_by: string;
   created_at: number;
   updated_at: number;
 }
@@ -110,10 +168,24 @@ const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const TURNSTILE_SITE_KEY = (process.env.TURNSTILE_SITE_KEY || '').trim();
 const TURNSTILE_SECRET_KEY = (process.env.TURNSTILE_SECRET_KEY || '').trim();
 const NETWORK_SALT = (process.env.NETWORK_SALT || '').trim();
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').trim();
+const ADMIN_SECRET = (process.env.ADMIN_SECRET || '').trim();
 const DEMO_LOGIN_ENABLED = process.env.DEMO_LOGIN_ENABLED !== 'false';
 const DEMO_GOOGLE_SUB = '__demo_user_logs_my_id__';
 const DEMO_USER_EMAIL = 'nadiademo@gmail.com';
 const EPHEMERAL_SALT = crypto.randomBytes(32).toString('hex');
+const TOTP_ENC_SEED = (process.env.SESSION_SECRET || '').trim() || EPHEMERAL_SALT;
+const ADMIN_SESSION_TTL_SEC = 60 * 60 * 8;
+const STAFF_PERMISSION_SET = new Set<StaffPermission>([
+  'moderate_comments',
+  'suspend_users',
+  'view_users_groups',
+]);
+const DEFAULT_STAFF_PERMISSIONS: StaffPermission[] = [
+  'moderate_comments',
+  'suspend_users',
+  'view_users_groups',
+];
 
 const DEFAULT_ENABLED_CATEGORIES: DiaryCategory[] = [
   'makan',
@@ -191,19 +263,174 @@ const RESERVED_USERNAMES = new Set([
   'privasi',
   'ketentuan',
   'disclaimer',
+  'gariswaktu',
+  'jejak-harian',
+  'group',
+  'groups',
+  'grup',
+  'grups',
+  'tenant',
+  'tenants',
   'sitemap',
   'robots',
 ]);
 
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30;
 
+// ===== Bagian A & B in-memory row interfaces (mirroring schema.sql v4) =====
+interface TenantRow {
+  id: number;
+  slug: string;
+  name: string;
+  kind: TenantKind;
+  group_type: GroupType;
+  description: string;
+  visibility_default: TenantVisibility;
+  owner_user_id: number;
+  created_at: number;
+  updated_at: number;
+  archived_at: number | null;
+}
+
+interface TenantMemberRow {
+  id: number;
+  tenant_id: number;
+  user_id: number;
+  role: TenantMemberRole;
+  status: TenantMemberStatus;
+  invited_by: number | null;
+  joined_at: number | null;
+  removed_at: number | null;
+  updated_at: number;
+}
+
+interface TenantInviteRow {
+  id: number;
+  tenant_id: number;
+  invitee_email_or_user_id: string;
+  token_hash: string;
+  role: TenantMemberRole;
+  expires_at: number;
+  accepted_at: number | null;
+  created_at: number;
+}
+
+interface TimelineCardRow {
+  id: number;
+  user_id: number;
+  tenant_id: number | null;
+  visibility_scope: TenantVisibility;
+  entry_date: string;
+  role: GarisWaktuRole;
+  alias: string;
+  date_label: string;
+  entries: SafeTimelineEntry[];
+  status: 'active' | 'hidden';
+  report_count: number;
+  hidden_reason: string;
+  created_at: number;
+  updated_at: number;
+}
+
+interface TimelineReportRow {
+  card_id: number;
+  reporter_hash: string;
+  reason: string;
+  created_at: number;
+}
+
+interface TimelineCommentRow {
+  id: number;
+  tenant_id: number | null;
+  card_id: number;
+  owner_user_id: number;
+  author_user_id: number;
+  body_text: string;
+  admin_status: CommentAdminStatus;
+  owner_status: CommentOwnerStatus;
+  created_at: number;
+  updated_at: number;
+  moderated_at: number | null;
+  moderated_by: string;
+  published_at: number | null;
+}
+
+interface ModerationAuditRow {
+  id: number;
+  comment_id: number;
+  tenant_id: number | null;
+  card_id: number;
+  actor_user_id: number | null;
+  actor_label: string;
+  actor_scope: ModerationActorScope;
+  action: string;
+  prev_status: string;
+  next_status: string;
+  created_at: number;
+}
+
+interface AdminAccountRow {
+  admin_key: string; // 'founder:root' | 'user:<id>'
+  role: 'founder' | 'staff';
+  user_id: number | null;
+  email: string;
+  passcode_hash: string;
+  totp_secret_enc: string;
+  pending_totp_secret_enc: string;
+  totp_enabled: boolean;
+  last_totp_step: number;
+  recovery_hashes: string[];
+  updated_at: number;
+}
+
+interface AdminSessionRow {
+  token_hash: string;
+  admin_key: string;
+  role: 'founder' | 'staff';
+  two_factor_verified: boolean;
+  last_step_up_at: number;
+  expires_at: number;
+  created_at: number;
+}
+
+interface AdminAuditLogRow {
+  id: number;
+  actor_admin_key: string;
+  actor_label: string;
+  actor_role: 'founder' | 'staff';
+  action: string;
+  target_type: 'user' | 'tenant' | 'comment' | '2fa' | 'staff' | 'auth';
+  target_id: string;
+  reason: string;
+  details: Record<string, unknown>;
+  created_at: number;
+}
+
 // In-memory Node.js store mirroring the D1 schema (logsmyid-db) for local preview
 let nextUserId = 1;
 let nextEntryId = 1;
+let nextTenantId = 1;
+let nextTenantMemberId = 1;
+let nextTenantInviteId = 1;
+let nextTimelineCardId = 1;
+let nextTimelineCommentId = 1;
+let nextAuditId = 1;
+let nextAdminAuditId = 1;
 const usersStore = new Map<number, UserRow>();
 const entriesStore = new Map<number, EntryRow>();
 const sessionsStore = new Map<string, SessionRow>();
 const rateLimitsStore = new Map<string, { hits: number; reset_at: number }>();
+const tenantsStore = new Map<number, TenantRow>();
+const tenantMembersStore = new Map<string, TenantMemberRow>(); // `${tenant_id}:${user_id}`
+const tenantInvitesStore = new Map<number, TenantInviteRow>();
+const userFriendsStore = new Set<string>(); // `${user_id}:${friend_user_id}`
+const timelineCardsStore = new Map<number, TimelineCardRow>();
+const timelineReportsStore = new Map<string, TimelineReportRow>();
+const timelineCommentsStore = new Map<number, TimelineCommentRow>();
+const moderationAuditStore: ModerationAuditRow[] = [];
+const adminAccountsStore = new Map<string, AdminAccountRow>();
+const adminSessionsStore = new Map<string, AdminSessionRow>();
+const adminAuditLogsStore: AdminAuditLogRow[] = [];
 
 function nowSec(): number {
   return Math.floor(Date.now() / 1000);
@@ -283,7 +510,10 @@ function getSessionUser(req: express.Request): { user: UserRow; tokenHash: strin
     return null;
   }
   const user = usersStore.get(sess.user_id);
-  if (!user) return null;
+  if (!user || user.suspended_at !== null) {
+    if (user?.suspended_at !== null) sessionsStore.delete(hash);
+    return null;
+  }
   return { user, tokenHash: hash };
 }
 
@@ -346,12 +576,27 @@ function emailToAlias(email: string): string {
 }
 
 function normalizePhoneDigits(raw: string): string {
-  const digits = String(raw || '').replace(/\D+/g, '');
+  const trimmed = String(raw || '').trim();
+  let digits = trimmed.replace(/\D+/g, '');
   if (!digits) return '';
-  if (digits.startsWith('62') && digits.length >= 10) {
-    return `0${digits.slice(2)}`.slice(0, 16);
+  if (digits.startsWith('00') && digits.length > 4) {
+    digits = digits.slice(2);
+  }
+  if (!trimmed.startsWith('+') && digits.startsWith('0')) {
+    return `62${digits.replace(/^0+/, '')}`.slice(0, 16);
   }
   return digits.slice(0, 16);
+}
+
+function phoneLookupCandidates(raw: string): string[] {
+  const canonical = normalizePhoneDigits(raw);
+  if (!canonical) return [];
+  const list = [canonical];
+  if (canonical.startsWith('62') && canonical.length >= 10) {
+    const legacy = `0${canonical.slice(2)}`;
+    if (!list.includes(legacy)) list.push(legacy);
+  }
+  return list;
 }
 
 function isValidPhoneAlias(raw: string): boolean {
@@ -444,7 +689,13 @@ function buildPublicAliases(u: UserRow): string[] {
   return list;
 }
 
+function resolveEffectiveAdminRole(u: UserRow): AdminRole {
+  if (isEmailAdmin(u.email, ADMIN_EMAILS) || u.admin_role === 'founder') return 'founder';
+  return u.admin_role === 'staff' ? 'staff' : 'none';
+}
+
 function formatPublicUser(u: UserRow) {
+  const effectiveRole = resolveEffectiveAdminRole(u);
   return {
     id: u.id,
     email: u.email,
@@ -468,6 +719,11 @@ function formatPublicUser(u: UserRow) {
     default_category: u.default_category,
     last_used_category: u.last_used_category,
     created_at: u.created_at,
+    admin_role: effectiveRole,
+    staff_permissions: effectiveRole === 'staff' ? u.staff_permissions : [],
+    allowed_tenant_ids: effectiveRole === 'staff' ? u.allowed_tenant_ids : [],
+    suspended: u.suspended_at !== null,
+    is_admin: effectiveRole === 'founder',
   };
 }
 
@@ -479,10 +735,13 @@ function findUserByUsername(uname: string): UserRow | undefined {
 }
 
 function findUserByPhone(phone: string, excludeUserId?: number): UserRow | undefined {
-  if (!phone) return undefined;
+  const candidates = new Set(phoneLookupCandidates(phone));
+  if (candidates.size === 0) return undefined;
   for (const u of usersStore.values()) {
     if (u.id === excludeUserId) continue;
-    if (u.phone && u.phone === phone) return u;
+    if (u.phone && (candidates.has(u.phone) || candidates.has(normalizePhoneDigits(u.phone)))) {
+      return u;
+    }
   }
   return undefined;
 }
@@ -502,11 +761,15 @@ function resolveUserByPublicIdentifier(rawIdentifier: string): UserRow | undefin
     }
   }
 
-  // 3. Opt-in phone alias (@08156677668 or @628156677668)
+  // 3. Opt-in phone alias (canonical @628156677668 or legacy @08156677668)
   if (/^\d{8,16}$/.test(id)) {
-    const normalizedPhone = normalizePhoneDigits(id);
+    const candidates = new Set(phoneLookupCandidates(id));
     for (const u of usersStore.values()) {
-      if (u.alias_phone_public && u.phone && u.phone === normalizedPhone) {
+      if (
+        u.alias_phone_public &&
+        u.phone &&
+        (candidates.has(u.phone) || candidates.has(normalizePhoneDigits(u.phone)))
+      ) {
         return u;
       }
     }
@@ -625,17 +888,277 @@ function ensureDemoUser(): UserRow {
     default_category_mode: 'last_used',
     default_category: 'makan',
     last_used_category: 'minum',
+    admin_role: 'none',
+    staff_permissions: [],
+    allowed_tenant_ids: [],
+    suspended_at: null,
+    suspended_reason: '',
+    suspended_by: '',
     created_at: ts,
     updated_at: ts,
   };
   usersStore.set(user.id, user);
   seedDemoUserEntries(user.id, ts);
+  seedInitialMultiTenantData(user, ts);
   return user;
 }
 
-async function verifyTurnstile(token: unknown, req: express.Request): Promise<boolean> {
-  if (!TURNSTILE_SECRET_KEY) return true;
-  if (typeof token !== 'string' || !token) return false;
+function seedInitialMultiTenantData(demoUser: UserRow, ts: number): void {
+  if (tenantsStore.size > 0) return;
+
+  // Create a secondary seeded colleague account for realistic preview (friends + tenant)
+  const colleague: UserRow = {
+    id: nextUserId++,
+    google_sub: '__seed_colleague_logs__',
+    email: 'rekan.demo@example.invalid',
+    username: 'rekandemo',
+    phone: '',
+    alias_email_public: false,
+    alias_phone_public: false,
+    display_name: 'Rekan Tim',
+    bio: '',
+    avatar_url: '',
+    lang: 'id',
+    currency_code: 'IDR',
+    calendar_public: false,
+    timeline_public: false,
+    hide_amounts_public: true,
+    hide_menstrual_public: true,
+    hidden_categories_public: ['menstrual'],
+    enabled_categories: [...DEFAULT_ENABLED_CATEGORIES],
+    custom_categories: [],
+    default_category_mode: 'last_used',
+    default_category: 'diary',
+    last_used_category: null,
+    admin_role: 'none',
+    staff_permissions: [],
+    allowed_tenant_ids: [],
+    suspended_at: null,
+    suspended_reason: '',
+    suspended_by: '',
+    created_at: ts - 14 * 86400,
+    updated_at: ts,
+  };
+  usersStore.set(colleague.id, colleague);
+
+  // Bidirectional friendship for 'friends' scope testing
+  userFriendsStore.add(`${demoUser.id}:${colleague.id}`);
+  userFriendsStore.add(`${colleague.id}:${demoUser.id}`);
+
+  // Seed default tenant owned by demo user
+  const tenant: TenantRow = {
+    id: nextTenantId++,
+    slug: 'tim-produk',
+    name: 'Tim Produk Demo',
+    kind: 'team',
+    group_type: 'tim',
+    description: 'Ruang catatan harian ringan untuk sinkronisasi tim kecil tanpa data nominal.',
+    visibility_default: 'tenant',
+    owner_user_id: demoUser.id,
+    created_at: ts - 10 * 86400,
+    updated_at: ts - 3600,
+    archived_at: null,
+  };
+  tenantsStore.set(tenant.id, tenant);
+
+  tenantMembersStore.set(`${tenant.id}:${demoUser.id}`, {
+    id: nextTenantMemberId++,
+    tenant_id: tenant.id,
+    user_id: demoUser.id,
+    role: 'owner',
+    status: 'active',
+    invited_by: null,
+    joined_at: ts - 10 * 86400,
+    removed_at: null,
+    updated_at: ts - 10 * 86400,
+  });
+  tenantMembersStore.set(`${tenant.id}:${colleague.id}`, {
+    id: nextTenantMemberId++,
+    tenant_id: tenant.id,
+    user_id: colleague.id,
+    role: 'member',
+    status: 'active',
+    invited_by: demoUser.id,
+    joined_at: ts - 7 * 86400,
+    removed_at: null,
+    updated_at: ts - 7 * 86400,
+  });
+
+  // Seed single-entry public, friends, and tenant timeline cards (1 entry = 1 comment target)
+  const seedCards: Array<Omit<TimelineCardRow, 'id'>> = [
+    {
+      user_id: colleague.id,
+      tenant_id: null,
+      visibility_scope: 'public',
+      entry_date: '2026-12-26',
+      role: 'Karyawan',
+      alias: 'Pekerjaan · 17:05',
+      date_label: 'Sabtu, 26 Des',
+      entries: [
+        { time: '17:05', category: 'pekerjaan', category_label: 'Pekerjaan', text: 'Rekap mingguan selesai dikirim tepat waktu sebelum akhir pekan.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 2 * 3600,
+      updated_at: ts - 1200,
+    },
+    {
+      user_id: colleague.id,
+      tenant_id: null,
+      visibility_scope: 'public',
+      entry_date: '2026-12-26',
+      role: 'Karyawan',
+      alias: 'Makan · 12:25',
+      date_label: 'Sabtu, 26 Des',
+      entries: [
+        { time: '12:25', category: 'makan', category_label: 'Makan', text: 'Nasi rames dekat kantor, lumayan kenyang sampai sore.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 5 * 3600,
+      updated_at: ts - 5 * 3600,
+    },
+    {
+      user_id: colleague.id,
+      tenant_id: null,
+      visibility_scope: 'public',
+      entry_date: '2026-12-26',
+      role: 'Karyawan',
+      alias: 'Minum · 07:10',
+      date_label: 'Sabtu, 26 Des',
+      entries: [
+        { time: '07:10', category: 'minum', category_label: 'Minum', text: 'Teh tawar hangat sebelum mulai rapikan catatan minggu ini.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 9 * 3600,
+      updated_at: ts - 9 * 3600,
+    },
+    {
+      user_id: colleague.id,
+      tenant_id: null,
+      visibility_scope: 'public',
+      entry_date: '2026-12-25',
+      role: 'Mahasiswa',
+      alias: 'Belajar & Baca · 09:30',
+      date_label: 'Jumat, 25 Des',
+      entries: [
+        { time: '09:30', category: 'belajar', category_label: 'Belajar & Baca', text: 'Lanjut baca referensi tugas akhir, dapat dua halaman penuh.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 28 * 3600,
+      updated_at: ts - 28 * 3600,
+    },
+    {
+      user_id: colleague.id,
+      tenant_id: null,
+      visibility_scope: 'friends',
+      entry_date: '2026-12-26',
+      role: 'Pekerja Lepas',
+      alias: 'Olahraga · 16:30',
+      date_label: 'Sabtu, 26 Des',
+      entries: [
+        { time: '16:30', category: 'olahraga', category_label: 'Olahraga', text: 'Jalan santai 30 menit keliling kompleks.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 3 * 3600,
+      updated_at: ts - 3 * 3600,
+    },
+    {
+      user_id: colleague.id,
+      tenant_id: null,
+      visibility_scope: 'friends',
+      entry_date: '2026-12-26',
+      role: 'Pekerja Lepas',
+      alias: 'Minum · 08:50',
+      date_label: 'Sabtu, 26 Des',
+      entries: [
+        { time: '08:50', category: 'minum', category_label: 'Minum', text: 'Seduh kopi sendiri sebelum baca berita pagi.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 8 * 3600,
+      updated_at: ts - 8 * 3600,
+    },
+    {
+      user_id: demoUser.id,
+      tenant_id: tenant.id,
+      visibility_scope: 'tenant',
+      entry_date: '2026-12-26',
+      role: 'Karyawan',
+      alias: 'Pekerjaan · 09:00',
+      date_label: 'Sabtu, 26 Des',
+      entries: [
+        { time: '09:00', category: 'pekerjaan', category_label: 'Pekerjaan', text: 'Sinkronisasi prioritas sprint minggu ini bersama tim.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 3 * 3600,
+      updated_at: ts - 900,
+    },
+    {
+      user_id: demoUser.id,
+      tenant_id: tenant.id,
+      visibility_scope: 'tenant',
+      entry_date: '2026-12-25',
+      role: 'Karyawan',
+      alias: 'Belajar & Baca · 15:15',
+      date_label: 'Jumat, 25 Des',
+      entries: [
+        { time: '15:15', category: 'belajar', category_label: 'Belajar & Baca', text: 'Catatan singkat hasil diskusi desain kalender.' },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: ts - 24 * 3600,
+      updated_at: ts - 24 * 3600,
+    },
+  ];
+  for (const sc of seedCards) {
+    const id = nextTimelineCardId++;
+    timelineCardsStore.set(id, { id, ...sc });
+  }
+
+  // Seed 1 pending comment on the demo user's tenant single-entry card so owner inbox & tenant moderation work immediately
+  const demoTenantCard = Array.from(timelineCardsStore.values()).find((c) => c.tenant_id === tenant.id);
+  if (demoTenantCard) {
+    const cid = nextTimelineCommentId++;
+    timelineCommentsStore.set(cid, {
+      id: cid,
+      tenant_id: tenant.id,
+      card_id: demoTenantCard.id,
+      owner_user_id: demoUser.id,
+      author_user_id: colleague.id,
+      body_text: 'Terima kasih catatannya, membantu banget untuk sinkronisasi besok pagi.',
+      admin_status: 'pending',
+      owner_status: 'pending',
+      created_at: ts - 600,
+      updated_at: ts - 600,
+      moderated_at: null,
+      moderated_by: '',
+      published_at: null,
+    });
+  }
+}
+
+async function verifyTurnstile(
+  token: unknown,
+  req: express.Request,
+): Promise<{ ok: boolean; mismatch?: boolean }> {
+  const hasSite = Boolean(TURNSTILE_SITE_KEY);
+  const hasSecret = Boolean(TURNSTILE_SECRET_KEY);
+  if (hasSite !== hasSecret) return { ok: false, mismatch: true };
+  if (!hasSecret) return { ok: true };
+  if (typeof token !== 'string' || !token) return { ok: false };
   try {
     const body = new URLSearchParams({
       secret: TURNSTILE_SECRET_KEY,
@@ -648,9 +1171,9 @@ async function verifyTurnstile(token: unknown, req: express.Request): Promise<bo
       body,
     });
     const data = (await res.json()) as { success?: boolean };
-    return Boolean(data?.success);
+    return { ok: Boolean(data?.success) };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
 
@@ -688,9 +1211,16 @@ async function verifyGoogleIdToken(idToken: unknown): Promise<{
 }
 
 function setSessionCookie(res: express.Response, token: string, maxAgeSec: number): void {
-  res.setHeader(
+  res.append(
     'Set-Cookie',
     `logs_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSec}`,
+  );
+}
+
+function setAdminSessionCookie(res: express.Response, token: string, maxAgeSec: number): void {
+  res.append(
+    'Set-Cookie',
+    `logs_admin_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSec}`,
   );
 }
 
@@ -707,7 +1237,44 @@ async function createApp() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'logs.my.id', database: LOGS_DB_NAME, databaseId: LOGS_DB_ID });
+    const r = evaluateEnvReadiness(process.env, {
+      isProd: process.env.NODE_ENV === 'production',
+      includeKeyDetails: false,
+    });
+    res.json({
+      ok: true,
+      service: 'logs.my.id',
+      database: LOGS_DB_NAME,
+      databaseId: LOGS_DB_ID,
+      readiness: r.overall,
+      ready_for_production: r.ready_for_production,
+    });
+  });
+
+  app.get('/api/readiness', (_req, res) => {
+    const report = evaluateEnvReadiness(process.env, {
+      isProd: process.env.NODE_ENV === 'production',
+      includeKeyDetails: false,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(report);
+  });
+
+  app.get('/api/admin/readiness', (req, res) => {
+    const auth = requireVerifiedAdmin(req, { allowedRoles: ['founder'] });
+    if (!auth.ok) {
+      res.status(auth.status).json({
+        error: auth.error,
+        code: auth.code,
+      });
+      return;
+    }
+    const report = evaluateEnvReadiness(process.env, {
+      isProd: process.env.NODE_ENV === 'production',
+      includeKeyDetails: true,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(report);
   });
 
   if (DEMO_LOGIN_ENABLED) {
@@ -715,6 +1282,11 @@ async function createApp() {
   }
 
   app.get('/api/public-config', (_req, res) => {
+    const r = evaluateEnvReadiness(process.env, {
+      isProd: process.env.NODE_ENV === 'production',
+      includeKeyDetails: false,
+    });
+    const stageMap = new Map(r.stages.map((s) => [s.id, s.status]));
     res.json({
       domain: 'logs.my.id',
       databaseName: LOGS_DB_NAME,
@@ -723,10 +1295,16 @@ async function createApp() {
       turnstileSiteKey: TURNSTILE_SITE_KEY,
       demoLoginEnabled: DEMO_LOGIN_ENABLED,
       antiSpam: {
-        turnstile: Boolean(TURNSTILE_SECRET_KEY),
+        turnstile: Boolean(TURNSTILE_SITE_KEY && TURNSTILE_SECRET_KEY),
         rateLimit: true,
         honeypot: true,
         linkGuard: true,
+      },
+      readiness: {
+        overall: r.overall,
+        auth: stageMap.get('auth') || 'degraded',
+        anti_spam: stageMap.get('anti_spam') || 'degraded',
+        gariswaktu_moderation: stageMap.get('gariswaktu_moderation') || 'degraded',
       },
     });
   });
@@ -753,7 +1331,16 @@ async function createApp() {
       res.status(400).json({ error: 'Permintaan ditolak.' });
       return;
     }
-    if (!(await verifyTurnstile(body.turnstileToken, req))) {
+    const tsCheck = await verifyTurnstile(body.turnstileToken, req);
+    if (tsCheck.mismatch) {
+      res.status(503).json({
+        error: 'Pasangan kunci Turnstile belum lengkap di server. Cek /setup dan doku.key.md.',
+        code: 'CONFIG_MISMATCH',
+        stage: 'anti_spam',
+      });
+      return;
+    }
+    if (!tsCheck.ok) {
       res.status(403).json({ error: 'Verifikasi anti-spam gagal.' });
       return;
     }
@@ -762,7 +1349,11 @@ async function createApp() {
     try {
       gUser = await verifyGoogleIdToken(body.credential);
     } catch (err) {
-      res.status(503).json({ error: err instanceof Error ? err.message : 'OAuth belum dikonfigurasi.' });
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'OAuth belum dikonfigurasi.',
+        code: 'KEY_NOT_CONFIGURED',
+        stage: 'auth',
+      });
       return;
     }
     if (!gUser) {
@@ -802,11 +1393,25 @@ async function createApp() {
         default_category_mode: 'last_used',
         default_category: 'diary',
         last_used_category: null,
+        admin_role: isEmailAdmin(gUser.email, ADMIN_EMAILS) ? 'founder' : 'none',
+        staff_permissions: [],
+        allowed_tenant_ids: [],
+        suspended_at: null,
+        suspended_reason: '',
+        suspended_by: '',
         created_at: ts,
         updated_at: ts,
       };
       usersStore.set(user.id, user);
     } else {
+      if (user.suspended_at !== null) {
+        res.status(403).json({
+          error: user.suspended_reason
+            ? `Akun Anda disuspend: ${user.suspended_reason}`
+            : 'Akun Anda sedang disuspend oleh admin.',
+        });
+        return;
+      }
       user.email = gUser.email;
       user.avatar_url = gUser.picture || user.avatar_url;
       user.updated_at = ts;
@@ -840,6 +1445,14 @@ async function createApp() {
     }
     const ts = nowSec();
     const user = ensureDemoUser();
+    if (user.suspended_at !== null) {
+      res.status(403).json({
+        error: user.suspended_reason
+          ? `Akun demo sedang disuspend: ${user.suspended_reason}`
+          : 'Akun demo sedang disuspend oleh admin.',
+      });
+      return;
+    }
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = sha256Hex(rawToken);
     sessionsStore.set(tokenHash, {
@@ -1050,7 +1663,16 @@ async function createApp() {
       res.status(429).json({ error: 'Terlalu banyak aktivitas dari jaringan ini.' });
       return;
     }
-    if (!(await verifyTurnstile(body.turnstileToken, req))) {
+    const tsCheck = await verifyTurnstile(body.turnstileToken, req);
+    if (tsCheck.mismatch) {
+      res.status(503).json({
+        error: 'Pasangan kunci Turnstile belum lengkap di server. Cek /setup dan doku.key.md.',
+        code: 'CONFIG_MISMATCH',
+        stage: 'anti_spam',
+      });
+      return;
+    }
+    if (!tsCheck.ok) {
       res.status(403).json({ error: 'Verifikasi anti-spam Turnstile gagal.' });
       return;
     }
@@ -1345,6 +1967,2919 @@ async function createApp() {
     });
   });
 
+  // =========================================================================
+  // Helpers for Admin Hierarchy, Mandatory 2FA TOTP, Tenant & Moderation
+  // =========================================================================
+  function timingSafeStringMatch(provided: string, expected: string): boolean {
+    if (!provided || !expected) return false;
+    const h1 = crypto.createHash('sha256').update(provided).digest();
+    const h2 = crypto.createHash('sha256').update(expected).digest();
+    return crypto.timingSafeEqual(h1, h2);
+  }
+
+  function ensureFounderAdminAccount(): AdminAccountRow {
+    const existing = adminAccountsStore.get('founder:root');
+    if (existing) return existing;
+    const firstAdminEmail =
+      ADMIN_EMAILS.split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)[0] || 'founder@logs.my.id';
+    const acc: AdminAccountRow = {
+      admin_key: 'founder:root',
+      role: 'founder',
+      user_id: null,
+      email: firstAdminEmail,
+      passcode_hash: '',
+      totp_secret_enc: '',
+      pending_totp_secret_enc: '',
+      totp_enabled: false,
+      last_totp_step: -1,
+      recovery_hashes: [],
+      updated_at: nowSec(),
+    };
+    adminAccountsStore.set(acc.admin_key, acc);
+    return acc;
+  }
+
+  function ensureUserAdminAccount(user: UserRow, role: 'founder' | 'staff'): AdminAccountRow {
+    const key = `user:${user.id}`;
+    const existing = adminAccountsStore.get(key);
+    if (existing) {
+      existing.role = role;
+      existing.email = user.email.toLowerCase();
+      return existing;
+    }
+    const acc: AdminAccountRow = {
+      admin_key: key,
+      role,
+      user_id: user.id,
+      email: user.email.toLowerCase(),
+      passcode_hash: '',
+      totp_secret_enc: '',
+      pending_totp_secret_enc: '',
+      totp_enabled: false,
+      last_totp_step: -1,
+      recovery_hashes: [],
+      updated_at: nowSec(),
+    };
+    adminAccountsStore.set(key, acc);
+    return acc;
+  }
+
+  function sanitizeStaffPermissions(raw: unknown): StaffPermission[] {
+    if (!Array.isArray(raw)) return [...DEFAULT_STAFF_PERMISSIONS];
+    const out: StaffPermission[] = [];
+    for (const item of raw) {
+      const p = String(item || '').trim() as StaffPermission;
+      if (STAFF_PERMISSION_SET.has(p) && !out.includes(p)) out.push(p);
+    }
+    return out;
+  }
+
+  function sanitizeAllowedTenantIds(raw: unknown): number[] {
+    if (!Array.isArray(raw)) return [];
+    const out: number[] = [];
+    for (const item of raw) {
+      const n = Number(item);
+      if (Number.isInteger(n) && n > 0 && !out.includes(n)) out.push(n);
+    }
+    return out;
+  }
+
+  function writeAdminAuditLog(params: {
+    actor_admin_key: string;
+    actor_label: string;
+    actor_role: 'founder' | 'staff';
+    action: string;
+    target_type: AdminAuditLogRow['target_type'];
+    target_id?: string;
+    reason?: string;
+    details?: Record<string, unknown>;
+  }): void {
+    adminAuditLogsStore.unshift({
+      id: nextAdminAuditId++,
+      actor_admin_key: params.actor_admin_key,
+      actor_label: params.actor_label,
+      actor_role: params.actor_role,
+      action: params.action,
+      target_type: params.target_type,
+      target_id: params.target_id || '',
+      reason: params.reason || '',
+      details: params.details || {},
+      created_at: nowSec(),
+    });
+    if (adminAuditLogsStore.length > 500) {
+      adminAuditLogsStore.length = 500;
+    }
+  }
+
+  function getAdminSessionTokenFromReq(req: express.Request): string {
+    const headerTok = (req.get('X-Admin-Token') || '').trim();
+    if (/^[A-Za-z0-9_-]{32,128}$/.test(headerTok)) return headerTok;
+    const cookieTok = getCookie(req, 'logs_admin_session');
+    if (/^[A-Za-z0-9_-]{32,128}$/.test(cookieTok)) return cookieTok;
+    return '';
+  }
+
+  function isAdminMutationOriginValid(req: express.Request): boolean {
+    if (req.get('X-Admin-Token')) return true;
+    return isSameOriginMutation(req);
+  }
+
+  function getAdminSessionContext(req: express.Request): {
+    session: AdminSessionRow;
+    account: AdminAccountRow;
+    user: UserRow | null;
+    tokenHash: string;
+  } | null {
+    const token = getAdminSessionTokenFromReq(req);
+    if (!token) return null;
+    const hash = sha256Hex(token);
+    const sess = adminSessionsStore.get(hash);
+    if (!sess || sess.expires_at <= nowSec()) {
+      adminSessionsStore.delete(hash);
+      return null;
+    }
+    const account = adminAccountsStore.get(sess.admin_key);
+    if (!account) {
+      adminSessionsStore.delete(hash);
+      return null;
+    }
+    let user: UserRow | null = null;
+    if (account.user_id !== null) {
+      user = usersStore.get(account.user_id) || null;
+      if (!user || user.suspended_at !== null) {
+        adminSessionsStore.delete(hash);
+        return null;
+      }
+      const effRole = resolveEffectiveAdminRole(user);
+      if (effRole !== account.role) {
+        adminSessionsStore.delete(hash);
+        return null;
+      }
+    }
+    return { session: sess, account, user, tokenHash: hash };
+  }
+
+  function formatAdminAccountSummary(
+    account: AdminAccountRow,
+    user: UserRow | null,
+    twoFactorVerified: boolean,
+  ) {
+    const permissions: string[] =
+      account.role === 'founder'
+        ? [
+            'global_users',
+            'delete_users',
+            'global_groups',
+            'delete_groups',
+            'moderate_comments',
+            'suspend_users',
+            'view_users_groups',
+            'manage_staff',
+            'audit_logs',
+            'readiness',
+          ]
+        : user
+          ? [...user.staff_permissions]
+          : [];
+    return {
+      admin_key: account.admin_key,
+      role: account.role,
+      user_id: account.user_id,
+      email: user ? user.email : account.email,
+      display_name: user ? user.display_name || user.username : 'Founder / Super Admin',
+      totp_enabled: account.totp_enabled,
+      two_factor_verified: twoFactorVerified && account.totp_enabled,
+      recovery_codes_remaining: account.recovery_hashes.length,
+      permissions,
+      allowed_tenant_ids: account.role === 'staff' && user ? [...user.allowed_tenant_ids] : [],
+    };
+  }
+
+  type AdminAuthResult =
+    | {
+        ok: true;
+        session: AdminSessionRow;
+        account: AdminAccountRow;
+        user: UserRow | null;
+        actorLabel: string;
+      }
+    | { ok: false; status: number; error: string; code: string };
+
+  function requireVerifiedAdmin(
+    req: express.Request,
+    options?: {
+      allowedRoles?: Array<'founder' | 'staff'>;
+      requiredPermission?: StaffPermission;
+      requireStepUp?: boolean;
+      body?: Record<string, unknown>;
+      minReasonLen?: number;
+    },
+  ): AdminAuthResult {
+    const ctx = getAdminSessionContext(req);
+    if (!ctx) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Sesi admin diperlukan. Silakan masuk melalui Panel Admin (/admin).',
+        code: 'ADMIN_UNAUTHENTICATED',
+      };
+    }
+    if (!ctx.account.totp_enabled) {
+      return {
+        ok: false,
+        status: 403,
+        error: '2FA (TOTP) wajib diaktifkan terlebih dahulu sebelum mengakses fitur admin.',
+        code: 'TWO_FACTOR_SETUP_REQUIRED',
+      };
+    }
+    if (!ctx.session.two_factor_verified) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Verifikasi kode 2FA (6 digit TOTP) diperlukan untuk melanjutkan sesi admin.',
+        code: 'TWO_FACTOR_VERIFY_REQUIRED',
+      };
+    }
+    const allowedRoles = options?.allowedRoles || ['founder', 'staff'];
+    if (!allowedRoles.includes(ctx.account.role)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Akses ditolak: tindakan ini khusus Founder / Super Admin.',
+        code: 'FORBIDDEN_ROLE',
+      };
+    }
+    if (ctx.account.role === 'staff' && options?.requiredPermission) {
+      const perms = ctx.user?.staff_permissions || [];
+      if (!perms.includes(options.requiredPermission)) {
+        return {
+          ok: false,
+          status: 403,
+          error: `Admin Pegawai tidak memiliki izin "${options.requiredPermission}".`,
+          code: 'FORBIDDEN_PERMISSION',
+        };
+      }
+    }
+    if (options?.requireStepUp) {
+      const b = options.body || ((req.body || {}) as Record<string, unknown>);
+      const minLen = options.minReasonLen ?? 5;
+      const reasonCheck = checkSafeText(b.reason, 240, true);
+      if (!reasonCheck.ok || reasonCheck.text.length < minLen) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Alasan tindakan kritis wajib diisi minimal ${minLen} karakter.`,
+          code: 'REASON_REQUIRED',
+        };
+      }
+      const totpCode = String(b.totp_code || b.code || '').trim();
+      if (!totpCode) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Kode 2FA (6 digit dari Google/Microsoft Authenticator) wajib diisi untuk aksi kritis ini.',
+          code: 'STEP_UP_2FA_REQUIRED',
+        };
+      }
+      let secret = '';
+      try {
+        secret = decryptSecret(ctx.account.totp_secret_enc, TOTP_ENC_SEED);
+      } catch {
+        return {
+          ok: false,
+          status: 500,
+          error: 'Konfigurasi secret 2FA tidak valid. Hubungi Founder.',
+          code: 'TWO_FACTOR_SECRET_ERROR',
+        };
+      }
+      const check = verifyTotpCode(secret, totpCode, ctx.account.last_totp_step);
+      if (!check.ok) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Kode 2FA 6 digit tidak valid atau sudah kedaluwarsa/terpakai.',
+          code: 'INVALID_STEP_UP_2FA',
+        };
+      }
+      ctx.account.last_totp_step = check.matchedStep;
+      ctx.account.updated_at = nowSec();
+      ctx.session.last_step_up_at = nowSec();
+    }
+
+    const actorLabel =
+      ctx.user?.email.toLowerCase() || ctx.account.email || ctx.account.admin_key;
+    return {
+      ok: true,
+      session: ctx.session,
+      account: ctx.account,
+      user: ctx.user,
+      actorLabel,
+    };
+  }
+
+  function purgeAllAdminSessionsForKey(adminKey: string, exceptTokenHash?: string): void {
+    for (const [h, s] of adminSessionsStore.entries()) {
+      if (s.admin_key === adminKey && h !== exceptTokenHash) {
+        adminSessionsStore.delete(h);
+      }
+    }
+  }
+
+  function purgeAllUserSessions(userId: number): void {
+    for (const [h, s] of sessionsStore.entries()) {
+      if (s.user_id === userId) {
+        sessionsStore.delete(h);
+      }
+    }
+  }
+
+  function canStaffAccessTenant(user: UserRow, tenantId: number): boolean {
+    if (user.allowed_tenant_ids.includes(tenantId)) return true;
+    return Boolean(getActiveMember(tenantId, user.id));
+  }
+
+  function getStaffAccessibleTenantIds(user: UserRow): Set<number> {
+    const ids = new Set<number>(user.allowed_tenant_ids);
+    for (const m of tenantMembersStore.values()) {
+      if (m.user_id === user.id && m.status === 'active') {
+        ids.add(m.tenant_id);
+      }
+    }
+    return ids;
+  }
+
+  // =========================================================================
+  // BAGIAN C — ADMIN HIERARCHY, MANDATORY TOTP 2FA & USER/TENANT MANAGEMENT
+  // =========================================================================
+  app.get('/api/admin/auth/status', (_req, res) => {
+    const founder = ensureFounderAdminAccount();
+    let staffCount = 0;
+    for (const u of usersStore.values()) {
+      if (u.admin_role === 'staff') staffCount += 1;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      has_admin_secret_env: Boolean(ADMIN_SECRET),
+      first_run_setup_available: !ADMIN_SECRET && !founder.passcode_hash,
+      founder_totp_enabled: founder.totp_enabled,
+      admin_emails_configured: Boolean(ADMIN_EMAILS),
+      staff_count: staffCount,
+    });
+  });
+
+  app.post('/api/admin/auth/bootstrap', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const founder = ensureFounderAdminAccount();
+    if (ADMIN_SECRET || founder.passcode_hash) {
+      res.status(409).json({
+        error: 'Passcode awal Founder sudah ditetapkan. Gunakan form login Founder.',
+      });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const passcode = String(body.passcode || '');
+    const emailRaw = String(body.email || '').trim().toLowerCase();
+    if (passcode.length < 10 || passcode.length > 128) {
+      res.status(400).json({ error: 'Passcode Founder minimal 10 karakter.' });
+      return;
+    }
+    if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+      res.status(400).json({ error: 'Format email Founder tidak valid.' });
+      return;
+    }
+    const ts = nowSec();
+    founder.passcode_hash = hashPasscode(passcode);
+    if (emailRaw) founder.email = emailRaw;
+    founder.updated_at = ts;
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = sha256Hex(rawToken);
+    adminSessionsStore.set(tokenHash, {
+      token_hash: tokenHash,
+      admin_key: founder.admin_key,
+      role: 'founder',
+      two_factor_verified: false,
+      last_step_up_at: 0,
+      expires_at: ts + ADMIN_SESSION_TTL_SEC,
+      created_at: ts,
+    });
+    setAdminSessionCookie(res, rawToken, ADMIN_SESSION_TTL_SEC);
+    writeAdminAuditLog({
+      actor_admin_key: founder.admin_key,
+      actor_label: founder.email,
+      actor_role: 'founder',
+      action: 'founder_bootstrap_passcode',
+      target_type: 'auth',
+      target_id: founder.admin_key,
+      reason: 'Inisialisasi passcode Founder pertama kali',
+    });
+    res.status(201).json({
+      admin_token: rawToken,
+      two_factor_verified: false,
+      account: formatAdminAccountSummary(founder, null, false),
+    });
+  });
+
+  app.post('/api/admin/auth/login', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const netKey = `admin_login:${hashNetwork(req) || 'local'}`;
+    if (!checkRateLimit(netKey, 15, 300)) {
+      res.status(429).json({ error: 'Terlalu banyak percobaan login admin. Tunggu 5 menit.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const mode = String(body.mode || 'founder').trim().toLowerCase();
+    const ts = nowSec();
+
+    let account: AdminAccountRow | null = null;
+    let user: UserRow | null = null;
+
+    if (mode === 'founder') {
+      const founder = ensureFounderAdminAccount();
+      const secretInput = String(body.secret || body.passcode || '');
+      if (secretInput) {
+        const envMatch = Boolean(ADMIN_SECRET && timingSafeStringMatch(secretInput, ADMIN_SECRET));
+        const passMatch = Boolean(
+          founder.passcode_hash && verifyPasscode(secretInput, founder.passcode_hash),
+        );
+        if (!envMatch && !passMatch) {
+          res.status(401).json({ error: 'Secret / passcode Founder tidak cocok.' });
+          return;
+        }
+        account = founder;
+      } else {
+        const appSess = getSessionUser(req);
+        if (!appSess || resolveEffectiveAdminRole(appSess.user) !== 'founder') {
+          res.status(401).json({
+            error: 'Masukkan ADMIN_SECRET / passcode Founder atau login Google dengan email Founder.',
+          });
+          return;
+        }
+        user = appSess.user;
+        account = ensureUserAdminAccount(user, 'founder');
+      }
+    } else if (mode === 'staff') {
+      const identifier = String(body.identifier || body.email || '').trim().toLowerCase();
+      const passcode = String(body.passcode || '');
+      if (identifier) {
+        const target = Array.from(usersStore.values()).find(
+          (u) => u.email.toLowerCase() === identifier || u.username.toLowerCase() === identifier,
+        );
+        if (!target || resolveEffectiveAdminRole(target) !== 'staff') {
+          res.status(401).json({ error: 'Akun Admin Pegawai tidak ditemukan atau belum diaktifkan.' });
+          return;
+        }
+        if (target.suspended_at !== null) {
+          res.status(403).json({ error: 'Akun Admin Pegawai ini sedang disuspend.' });
+          return;
+        }
+        const staffAcc = ensureUserAdminAccount(target, 'staff');
+        if (!staffAcc.passcode_hash || !passcode || !verifyPasscode(passcode, staffAcc.passcode_hash)) {
+          res.status(401).json({ error: 'Email/username atau passcode Admin Pegawai salah.' });
+          return;
+        }
+        user = target;
+        account = staffAcc;
+      } else {
+        const appSess = getSessionUser(req);
+        if (!appSess || resolveEffectiveAdminRole(appSess.user) !== 'staff') {
+          res.status(401).json({
+            error: 'Masukkan email/username dan passcode Admin Pegawai.',
+          });
+          return;
+        }
+        user = appSess.user;
+        account = ensureUserAdminAccount(user, 'staff');
+        if (account.passcode_hash) {
+          if (!passcode || !verifyPasscode(passcode, account.passcode_hash)) {
+            res.status(401).json({ error: 'Passcode Admin Pegawai wajib diisi dengan benar.' });
+            return;
+          }
+        }
+      }
+    } else {
+      res.status(400).json({ error: 'Mode login admin harus founder atau staff.' });
+      return;
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = sha256Hex(rawToken);
+    adminSessionsStore.set(tokenHash, {
+      token_hash: tokenHash,
+      admin_key: account.admin_key,
+      role: account.role,
+      two_factor_verified: false,
+      last_step_up_at: 0,
+      expires_at: ts + ADMIN_SESSION_TTL_SEC,
+      created_at: ts,
+    });
+    setAdminSessionCookie(res, rawToken, ADMIN_SESSION_TTL_SEC);
+    writeAdminAuditLog({
+      actor_admin_key: account.admin_key,
+      actor_label: user ? user.email : account.email,
+      actor_role: account.role,
+      action: 'admin_login_step1',
+      target_type: 'auth',
+      target_id: account.admin_key,
+      reason: account.totp_enabled ? 'Menunggu verifikasi 2FA TOTP' : 'Menunggu aktivasi wajib 2FA TOTP',
+    });
+    res.json({
+      admin_token: rawToken,
+      two_factor_verified: false,
+      account: formatAdminAccountSummary(account, user, false),
+    });
+  });
+
+  app.post('/api/admin/auth/logout', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const ctx = getAdminSessionContext(req);
+    if (ctx) {
+      adminSessionsStore.delete(ctx.tokenHash);
+    }
+    setAdminSessionCookie(res, '', 0);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/auth/me', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = getAdminSessionContext(req);
+    if (!ctx) {
+      res.json({ authenticated: false, two_factor_verified: false, account: null });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      two_factor_verified: ctx.session.two_factor_verified && ctx.account.totp_enabled,
+      account: formatAdminAccountSummary(ctx.account, ctx.user, ctx.session.two_factor_verified),
+    });
+  });
+
+  app.post('/api/admin/2fa/setup', async (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const ctx = getAdminSessionContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Sesi admin diperlukan.' });
+      return;
+    }
+    if (ctx.account.totp_enabled && !ctx.session.two_factor_verified) {
+      res.status(403).json({ error: '2FA sudah aktif. Verifikasi kode 6 digit terlebih dahulu.' });
+      return;
+    }
+    const secret = generateTotpSecret();
+    const label = `${ctx.account.role === 'founder' ? 'Founder' : 'Pegawai'}:${ctx.user?.email || ctx.account.email}`;
+    const otpauthUri = buildOtpAuthUri({
+      secret,
+      accountLabel: label,
+      issuer: 'logs.my.id Admin',
+    });
+    const qrDataUrl = await generateQrDataUrl(otpauthUri);
+    ctx.account.pending_totp_secret_enc = encryptSecret(secret, TOTP_ENC_SEED);
+    ctx.account.updated_at = nowSec();
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      qr_data_url: qrDataUrl,
+      otpauth_uri: otpauthUri,
+      manual_secret: secret,
+      account_label: label,
+    });
+  });
+
+  app.post('/api/admin/2fa/verify', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const netKey = `admin_2fa:${hashNetwork(req) || 'local'}`;
+    if (!checkRateLimit(netKey, 12, 300)) {
+      res.status(429).json({ error: 'Terlalu banyak percobaan 2FA. Tunggu 5 menit.' });
+      return;
+    }
+    const ctx = getAdminSessionContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Sesi admin diperlukan.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawCode = String(body.code || body.totp_code || '').trim();
+    const rawRecovery = String(body.recovery_code || '').trim();
+    const ts = nowSec();
+
+    if (!ctx.account.totp_enabled) {
+      if (!ctx.account.pending_totp_secret_enc) {
+        res.status(400).json({ error: 'Silakan generate QR 2FA terlebih dahulu.' });
+        return;
+      }
+      let pendingSecret = '';
+      try {
+        pendingSecret = decryptSecret(ctx.account.pending_totp_secret_enc, TOTP_ENC_SEED);
+      } catch {
+        res.status(400).json({ error: 'Setup 2FA kedaluwarsa. Generate QR baru.' });
+        return;
+      }
+      const check = verifyTotpCode(pendingSecret, rawCode, ctx.account.last_totp_step);
+      if (!check.ok) {
+        res.status(400).json({ error: 'Kode TOTP 6 digit salah atau belum sinkron.' });
+        return;
+      }
+      const generated = generateRecoveryCodes(8);
+      ctx.account.totp_secret_enc = encryptSecret(pendingSecret, TOTP_ENC_SEED);
+      ctx.account.pending_totp_secret_enc = '';
+      ctx.account.totp_enabled = true;
+      ctx.account.last_totp_step = check.matchedStep;
+      ctx.account.recovery_hashes = generated.map((g) => g.hash);
+      ctx.account.updated_at = ts;
+      ctx.session.two_factor_verified = true;
+      ctx.session.last_step_up_at = ts;
+
+      writeAdminAuditLog({
+        actor_admin_key: ctx.account.admin_key,
+        actor_label: ctx.user?.email || ctx.account.email,
+        actor_role: ctx.account.role,
+        action: '2fa_activated',
+        target_type: '2fa',
+        target_id: ctx.account.admin_key,
+        reason: 'Aktivasi wajib 2FA TOTP pertama kali',
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        activated: true,
+        two_factor_verified: true,
+        recovery_codes: generated.map((g) => g.code),
+        account: formatAdminAccountSummary(ctx.account, ctx.user, true),
+      });
+      return;
+    }
+
+    // Already enabled: verify TOTP or one-time recovery code
+    let usedRecovery = false;
+    if (rawRecovery) {
+      const recCheck = consumeRecoveryCode(rawRecovery, ctx.account.recovery_hashes);
+      if (!recCheck.ok) {
+        res.status(401).json({ error: 'Recovery code tidak valid atau sudah pernah digunakan.' });
+        return;
+      }
+      ctx.account.recovery_hashes = recCheck.remainingHashes;
+      usedRecovery = true;
+    } else {
+      let secret = '';
+      try {
+        secret = decryptSecret(ctx.account.totp_secret_enc, TOTP_ENC_SEED);
+      } catch {
+        res.status(500).json({ error: 'Data 2FA rusak. Hubungi Founder.' });
+        return;
+      }
+      const check = verifyTotpCode(secret, rawCode, ctx.account.last_totp_step);
+      if (!check.ok) {
+        res.status(401).json({ error: 'Kode 2FA 6 digit tidak cocok atau sudah terpakai.' });
+        return;
+      }
+      ctx.account.last_totp_step = check.matchedStep;
+    }
+
+    ctx.account.updated_at = ts;
+    ctx.session.two_factor_verified = true;
+    ctx.session.last_step_up_at = ts;
+    writeAdminAuditLog({
+      actor_admin_key: ctx.account.admin_key,
+      actor_label: ctx.user?.email || ctx.account.email,
+      actor_role: ctx.account.role,
+      action: usedRecovery ? '2fa_verified_recovery' : '2fa_verified_totp',
+      target_type: '2fa',
+      target_id: ctx.account.admin_key,
+      reason: usedRecovery ? 'Login menggunakan recovery code satu kali pakai' : 'Verifikasi login TOTP 6 digit',
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      activated: false,
+      used_recovery_code: usedRecovery,
+      two_factor_verified: true,
+      account: formatAdminAccountSummary(ctx.account, ctx.user, true),
+    });
+  });
+
+  app.post('/api/admin/2fa/recovery-codes', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requireStepUp: true,
+      body: {
+        ...(req.body || {}),
+        reason: (req.body as Record<string, unknown> | undefined)?.reason || 'Regenerasi 8 kode pemulihan 2FA baru',
+      },
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const generated = generateRecoveryCodes(8);
+    auth.account.recovery_hashes = generated.map((g) => g.hash);
+    auth.account.updated_at = nowSec();
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: auth.account.role,
+      action: '2fa_recovery_regenerated',
+      target_type: '2fa',
+      target_id: auth.account.admin_key,
+      reason: String((req.body as Record<string, unknown>)?.reason || 'Regenerasi 8 kode pemulihan 2FA'),
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      recovery_codes: generated.map((g) => g.code),
+      recovery_codes_remaining: generated.length,
+    });
+  });
+
+  app.post('/api/admin/2fa/disable', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const targetAdminKey = String(body.target_admin_key || '').trim();
+
+    if (targetAdminKey) {
+      const auth = requireVerifiedAdmin(req, {
+        allowedRoles: ['founder'],
+        requireStepUp: true,
+        body,
+      });
+      if (!auth.ok) {
+        res.status(auth.status).json({ error: auth.error, code: auth.code });
+        return;
+      }
+      if (targetAdminKey === auth.account.admin_key) {
+        res.status(400).json({ error: 'Untuk menonaktifkan 2FA sendiri, gunakan recovery code.' });
+        return;
+      }
+      const targetAcc = adminAccountsStore.get(targetAdminKey);
+      if (!targetAcc || targetAcc.role !== 'staff') {
+        res.status(404).json({ error: 'Akun 2FA Admin Pegawai tidak ditemukan.' });
+        return;
+      }
+      targetAcc.totp_enabled = false;
+      targetAcc.totp_secret_enc = '';
+      targetAcc.pending_totp_secret_enc = '';
+      targetAcc.last_totp_step = -1;
+      targetAcc.recovery_hashes = [];
+      targetAcc.updated_at = nowSec();
+      purgeAllAdminSessionsForKey(targetAcc.admin_key);
+
+      writeAdminAuditLog({
+        actor_admin_key: auth.account.admin_key,
+        actor_label: auth.actorLabel,
+        actor_role: 'founder',
+        action: 'staff_2fa_reset',
+        target_type: '2fa',
+        target_id: targetAcc.admin_key,
+        reason: String(body.reason || '').trim(),
+      });
+      res.json({ ok: true, target_admin_key: targetAcc.admin_key });
+      return;
+    }
+
+    // Self-disable: strictly requires verified admin + recovery_code + reason
+    const auth = requireVerifiedAdmin(req, { allowedRoles: ['founder', 'staff'] });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const reasonCheck = checkSafeText(body.reason, 240, true);
+    if (!reasonCheck.ok || reasonCheck.text.length < 5) {
+      res.status(400).json({ error: 'Alasan reset 2FA wajib diisi minimal 5 karakter.' });
+      return;
+    }
+    const recCheck = consumeRecoveryCode(body.recovery_code, auth.account.recovery_hashes);
+    if (!recCheck.ok) {
+      res.status(403).json({
+        error: 'Recovery code yang valid wajib dimasukkan untuk menonaktifkan/reset 2FA sendiri.',
+      });
+      return;
+    }
+    auth.account.totp_enabled = false;
+    auth.account.totp_secret_enc = '';
+    auth.account.pending_totp_secret_enc = '';
+    auth.account.last_totp_step = -1;
+    auth.account.recovery_hashes = [];
+    auth.account.updated_at = nowSec();
+    auth.session.two_factor_verified = false;
+    purgeAllAdminSessionsForKey(auth.account.admin_key, auth.session.token_hash);
+
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: auth.account.role,
+      action: '2fa_disabled_self',
+      target_type: '2fa',
+      target_id: auth.account.admin_key,
+      reason: reasonCheck.text,
+    });
+    res.json({
+      ok: true,
+      two_factor_verified: false,
+      totp_enabled: false,
+      message: '2FA direset. Anda wajib menautkan Authenticator baru sebelum mengakses panel admin.',
+    });
+  });
+
+  // ===== Global Users Hierarchy Management =====
+  function formatAdminUserRow(u: UserRow) {
+    const effRole = resolveEffectiveAdminRole(u);
+    const acc = adminAccountsStore.get(`user:${u.id}`);
+    let entryCount = 0;
+    for (const e of entriesStore.values()) {
+      if (e.user_id === u.id) entryCount += 1;
+    }
+    let tenantCount = 0;
+    for (const m of tenantMembersStore.values()) {
+      if (m.user_id === u.id && m.status === 'active') tenantCount += 1;
+    }
+    return {
+      id: u.id,
+      email: u.email,
+      username: u.username,
+      display_name: u.display_name,
+      lang: u.lang,
+      currency_code: u.currency_code,
+      admin_role: effRole,
+      staff_permissions: effRole === 'staff' ? [...u.staff_permissions] : [],
+      allowed_tenant_ids: effRole === 'staff' ? [...u.allowed_tenant_ids] : [],
+      suspended_at: u.suspended_at,
+      suspended_reason: u.suspended_reason,
+      suspended_by: u.suspended_by,
+      totp_enabled: acc?.totp_enabled || false,
+      has_passcode: Boolean(acc?.passcode_hash),
+      entry_count: entryCount,
+      tenant_count: tenantCount,
+      created_at: u.created_at,
+      updated_at: u.updated_at,
+    };
+  }
+
+  app.get('/api/admin/users', (req, res) => {
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requiredPermission: 'view_users_groups',
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const list = Array.from(usersStore.values())
+      .filter((u) => {
+        if (!q) return true;
+        return (
+          u.email.toLowerCase().includes(q) ||
+          u.username.toLowerCase().includes(q) ||
+          u.display_name.toLowerCase().includes(q) ||
+          String(u.id) === q
+        );
+      })
+      .sort((a, b) => b.id - a.id)
+      .map(formatAdminUserRow);
+    res.json({ users: list, total: list.length });
+  });
+
+  app.post('/api/admin/users', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder'],
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Email user tidak valid.' });
+      return;
+    }
+    for (const existing of usersStore.values()) {
+      if (existing.email.toLowerCase() === email) {
+        res.status(409).json({ error: 'Email sudah terdaftar.' });
+        return;
+      }
+    }
+    const rawUsername = sanitizeUsername(String(body.username || email.split('@')[0]));
+    let username = isValidUsername(rawUsername) ? rawUsername : `user_${crypto.randomInt(1000, 9999)}`;
+    if (findUserByUsername(username)) {
+      username = `${username.slice(0, 22)}_${crypto.randomInt(100, 999)}`;
+    }
+    const displayName = String(body.display_name || username).trim().slice(0, 60);
+    const adminRole: AdminRole = body.admin_role === 'staff' ? 'staff' : 'none';
+    const staffPermissions =
+      adminRole === 'staff' ? sanitizeStaffPermissions(body.staff_permissions) : [];
+    const allowedTenantIds =
+      adminRole === 'staff' ? sanitizeAllowedTenantIds(body.allowed_tenant_ids) : [];
+    const staffPasscode = String(body.staff_passcode || '').trim();
+    if (adminRole === 'staff' && staffPasscode.length < 8) {
+      res.status(400).json({ error: 'Passcode Admin Pegawai minimal 8 karakter.' });
+      return;
+    }
+
+    const ts = nowSec();
+    const user: UserRow = {
+      id: nextUserId++,
+      google_sub: `__admin_created_${crypto.randomBytes(8).toString('hex')}__`,
+      email,
+      username,
+      phone: '',
+      alias_email_public: false,
+      alias_phone_public: false,
+      display_name: displayName,
+      bio: '',
+      avatar_url: '',
+      lang: 'id',
+      currency_code: 'IDR',
+      calendar_public: false,
+      timeline_public: false,
+      hide_amounts_public: true,
+      hide_menstrual_public: true,
+      hidden_categories_public: ['menstrual'],
+      enabled_categories: [...DEFAULT_ENABLED_CATEGORIES],
+      custom_categories: [],
+      default_category_mode: 'last_used',
+      default_category: 'diary',
+      last_used_category: null,
+      admin_role: adminRole,
+      staff_permissions: staffPermissions,
+      allowed_tenant_ids: allowedTenantIds,
+      suspended_at: null,
+      suspended_reason: '',
+      suspended_by: '',
+      created_at: ts,
+      updated_at: ts,
+    };
+    usersStore.set(user.id, user);
+    if (adminRole === 'staff') {
+      const acc = ensureUserAdminAccount(user, 'staff');
+      acc.passcode_hash = hashPasscode(staffPasscode);
+      acc.updated_at = ts;
+    }
+
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: 'founder',
+      action: adminRole === 'staff' ? 'staff_created' : 'user_created',
+      target_type: adminRole === 'staff' ? 'staff' : 'user',
+      target_id: String(user.id),
+      reason: String(body.reason || '').trim(),
+      details: { email: user.email, admin_role: adminRole },
+    });
+
+    res.status(201).json({ user: formatAdminUserRow(user) });
+  });
+
+  app.get('/api/admin/users/:id', (req, res) => {
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requiredPermission: 'view_users_groups',
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const target = usersStore.get(id);
+    if (!target) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    res.json({ user: formatAdminUserRow(target) });
+  });
+
+  function handleAdminUpdateUser(req: express.Request, res: express.Response) {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder'],
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const target = usersStore.get(id);
+    if (!target) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    if (typeof body.display_name === 'string') {
+      target.display_name = body.display_name.trim().slice(0, 60);
+    }
+    if (typeof body.username === 'string') {
+      const cleaned = sanitizeUsername(body.username);
+      if (!isValidUsername(cleaned)) {
+        res.status(400).json({ error: 'Format username tidak valid.' });
+        return;
+      }
+      const dup = findUserByUsername(cleaned);
+      if (dup && dup.id !== target.id) {
+        res.status(409).json({ error: 'Username sudah dipakai user lain.' });
+        return;
+      }
+      target.username = cleaned;
+    }
+    if (typeof body.currency_code === 'string') {
+      target.currency_code = sanitizeCurrencyCode(body.currency_code);
+    }
+    if (body.lang === 'id' || body.lang === 'en') {
+      target.lang = body.lang;
+    }
+
+    if (body.admin_role !== undefined) {
+      if (isEmailAdmin(target.email, ADMIN_EMAILS)) {
+        res.status(409).json({ error: 'Peran Founder dari ADMIN_EMAILS tidak dapat diturunkan.' });
+        return;
+      }
+      const nextRole = String(body.admin_role).trim().toLowerCase();
+      if (nextRole !== 'none' && nextRole !== 'staff') {
+        res.status(400).json({ error: 'admin_role harus none atau staff.' });
+        return;
+      }
+      target.admin_role = nextRole as AdminRole;
+      if (nextRole === 'none') {
+        target.staff_permissions = [];
+        target.allowed_tenant_ids = [];
+        purgeAllAdminSessionsForKey(`user:${target.id}`);
+        adminAccountsStore.delete(`user:${target.id}`);
+      } else {
+        const staffAcc = ensureUserAdminAccount(target, 'staff');
+        const pass = String(body.staff_passcode || '').trim();
+        if (pass) {
+          if (pass.length < 8) {
+            res.status(400).json({ error: 'Passcode Admin Pegawai minimal 8 karakter.' });
+            return;
+          }
+          staffAcc.passcode_hash = hashPasscode(pass);
+          staffAcc.updated_at = nowSec();
+        } else if (!staffAcc.passcode_hash) {
+          res.status(400).json({ error: 'Tetapkan passcode minimal 8 karakter saat mengangkat Admin Pegawai.' });
+          return;
+        }
+      }
+    }
+
+    if (body.staff_permissions !== undefined && target.admin_role === 'staff') {
+      target.staff_permissions = sanitizeStaffPermissions(body.staff_permissions);
+    }
+    if (body.allowed_tenant_ids !== undefined && target.admin_role === 'staff') {
+      target.allowed_tenant_ids = sanitizeAllowedTenantIds(body.allowed_tenant_ids);
+    }
+    if (typeof body.staff_passcode === 'string' && body.staff_passcode.trim() && target.admin_role === 'staff') {
+      const pass = body.staff_passcode.trim();
+      if (pass.length < 8) {
+        res.status(400).json({ error: 'Passcode Admin Pegawai minimal 8 karakter.' });
+        return;
+      }
+      const staffAcc = ensureUserAdminAccount(target, 'staff');
+      staffAcc.passcode_hash = hashPasscode(pass);
+      staffAcc.updated_at = nowSec();
+      purgeAllAdminSessionsForKey(staffAcc.admin_key);
+    }
+
+    target.updated_at = nowSec();
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: 'founder',
+      action: 'user_updated',
+      target_type: target.admin_role === 'staff' ? 'staff' : 'user',
+      target_id: String(target.id),
+      reason: String(body.reason || '').trim(),
+      details: { admin_role: target.admin_role, staff_permissions: target.staff_permissions },
+    });
+    res.json({ user: formatAdminUserRow(target) });
+  }
+
+  app.put('/api/admin/users/:id', handleAdminUpdateUser);
+  app.patch('/api/admin/users/:id', handleAdminUpdateUser);
+
+  app.post('/api/admin/users/:id/suspend', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requiredPermission: 'suspend_users',
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const target = usersStore.get(id);
+    if (!target) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    if (auth.user?.id === target.id) {
+      res.status(409).json({ error: 'Tidak dapat mensuspend akun Anda sendiri.' });
+      return;
+    }
+    const targetRole = resolveEffectiveAdminRole(target);
+    if (targetRole === 'founder') {
+      res.status(403).json({ error: 'Akun Founder tidak dapat disuspend.' });
+      return;
+    }
+    if (auth.account.role === 'staff' && targetRole === 'staff') {
+      res.status(403).json({ error: 'Admin Pegawai tidak berwenang mensuspend sesama Admin Pegawai.' });
+      return;
+    }
+    const ts = nowSec();
+    const reasonText = String(body.reason || '').trim();
+    target.suspended_at = ts;
+    target.suspended_reason = reasonText;
+    target.suspended_by = auth.actorLabel;
+    target.updated_at = ts;
+    purgeAllUserSessions(target.id);
+    purgeAllAdminSessionsForKey(`user:${target.id}`);
+
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: auth.account.role,
+      action: 'user_suspend',
+      target_type: 'user',
+      target_id: String(target.id),
+      reason: reasonText,
+      details: { email: target.email },
+    });
+    res.json({ ok: true, user: formatAdminUserRow(target) });
+  });
+
+  app.post('/api/admin/users/:id/unsuspend', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requiredPermission: 'suspend_users',
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const target = usersStore.get(id);
+    if (!target) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    const targetRole = resolveEffectiveAdminRole(target);
+    if (auth.account.role === 'staff' && targetRole !== 'none') {
+      res.status(403).json({ error: 'Admin Pegawai hanya dapat memulihkan user reguler.' });
+      return;
+    }
+    target.suspended_at = null;
+    target.suspended_reason = '';
+    target.suspended_by = '';
+    target.updated_at = nowSec();
+
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: auth.account.role,
+      action: 'user_unsuspend',
+      target_type: 'user',
+      target_id: String(target.id),
+      reason: String(body.reason || '').trim(),
+      details: { email: target.email },
+    });
+    res.json({ ok: true, user: formatAdminUserRow(target) });
+  });
+
+  app.delete('/api/admin/users/:id', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder'],
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const target = usersStore.get(id);
+    if (!target) {
+      res.status(404).json({ error: 'User tidak ditemukan.' });
+      return;
+    }
+    if (auth.user?.id === target.id || resolveEffectiveAdminRole(target) === 'founder') {
+      res.status(409).json({ error: 'Akun Founder tidak dapat dihapus permanen.' });
+      return;
+    }
+    const ownsTenant = Array.from(tenantsStore.values()).some((t) => t.owner_user_id === target.id);
+    if (ownsTenant) {
+      res.status(409).json({
+        error: 'User masih menjadi owner utama sebuah grup. Hapus atau pindahkan kepemilikan grup terlebih dahulu.',
+      });
+      return;
+    }
+
+    for (const [eid, e] of entriesStore.entries()) {
+      if (e.user_id === target.id) entriesStore.delete(eid);
+    }
+    for (const [k, m] of tenantMembersStore.entries()) {
+      if (m.user_id === target.id) tenantMembersStore.delete(k);
+    }
+    for (const [cid, c] of timelineCardsStore.entries()) {
+      if (c.user_id === target.id) timelineCardsStore.delete(cid);
+    }
+    for (const [cmid, cm] of timelineCommentsStore.entries()) {
+      if (cm.author_user_id === target.id || cm.owner_user_id === target.id) {
+        timelineCommentsStore.delete(cmid);
+      }
+    }
+    purgeAllUserSessions(target.id);
+    purgeAllAdminSessionsForKey(`user:${target.id}`);
+    adminAccountsStore.delete(`user:${target.id}`);
+    const deletedEmail = target.email;
+    usersStore.delete(target.id);
+
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: 'founder',
+      action: 'user_delete_permanent',
+      target_type: 'user',
+      target_id: String(id),
+      reason: String(body.reason || '').trim(),
+      details: { email: deletedEmail },
+    });
+    res.json({ ok: true, deleted_user_id: id });
+  });
+
+  // ===== Global & Scoped Tenants (Grup) Management =====
+  function formatAdminTenantRow(t: TenantRow) {
+    const owner = usersStore.get(t.owner_user_id);
+    let cardCount = 0;
+    for (const c of timelineCardsStore.values()) {
+      if (c.tenant_id === t.id && c.status === 'active') cardCount += 1;
+    }
+    return {
+      id: t.id,
+      slug: t.slug,
+      name: t.name,
+      kind: t.kind,
+      group_type: t.group_type || inferGroupTypeFromKind(t.kind),
+      description: t.description,
+      visibility_default: t.visibility_default,
+      owner_user_id: t.owner_user_id,
+      owner_username: owner ? owner.username : `user_${t.owner_user_id}`,
+      owner_email: owner ? owner.email : '',
+      active_member_count: countActiveTenantMembers(t.id),
+      card_count: cardCount,
+      archived_at: t.archived_at,
+      created_at: t.created_at,
+      updated_at: t.updated_at,
+    };
+  }
+
+  app.get('/api/admin/tenants', (req, res) => {
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requiredPermission: 'view_users_groups',
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const allowedIds =
+      auth.account.role === 'staff' && auth.user
+        ? getStaffAccessibleTenantIds(auth.user)
+        : null;
+
+    const list = Array.from(tenantsStore.values())
+      .filter((t) => {
+        if (allowedIds !== null && !allowedIds.has(t.id)) return false;
+        if (!q) return true;
+        return t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q);
+      })
+      .sort((a, b) => b.updated_at - a.updated_at || b.id - a.id)
+      .map(formatAdminTenantRow);
+    res.json({ tenants: list, scoped_for_staff: auth.account.role === 'staff' });
+  });
+
+  app.post('/api/admin/tenants', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder'],
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const nameCheck = checkSafeText(body.name, 80, false);
+    if (!nameCheck.ok) {
+      res.status(400).json({ error: `Nama grup: ${nameCheck.reason}` });
+      return;
+    }
+    const slug = sanitizeTenantSlug(body.slug || nameCheck.text);
+    if (!isValidTenantSlug(slug)) {
+      res.status(400).json({ error: 'Slug grup tidak valid.' });
+      return;
+    }
+    for (const existing of tenantsStore.values()) {
+      if (existing.slug === slug) {
+        res.status(409).json({ error: 'Slug grup sudah dipakai.' });
+        return;
+      }
+    }
+    const ownerUserId = Number(body.owner_user_id);
+    const ownerUser = usersStore.get(ownerUserId);
+    if (!ownerUser) {
+      res.status(404).json({ error: 'Owner user tidak ditemukan.' });
+      return;
+    }
+    const gt = String(body.group_type || 'tim').trim().toLowerCase();
+    if (!GROUP_TYPE_SET.has(gt)) {
+      res.status(400).json({ error: 'Tipe grup harus tim, grup, kantor, komunitas, atau perusahaan.' });
+      return;
+    }
+    const groupType = gt as GroupType;
+    const vis = String(body.visibility_default || 'tenant').trim().toLowerCase();
+    if (!TENANT_VISIBILITY_SET.has(vis)) {
+      res.status(400).json({ error: 'Visibilitas tidak valid.' });
+      return;
+    }
+    const desc = String(body.description || '').trim().slice(0, 240);
+    const ts = nowSec();
+    const tenant: TenantRow = {
+      id: nextTenantId++,
+      slug,
+      name: nameCheck.text,
+      kind: mapGroupTypeToKind(groupType),
+      group_type: groupType,
+      description: desc,
+      visibility_default: vis as TenantVisibility,
+      owner_user_id: ownerUser.id,
+      created_at: ts,
+      updated_at: ts,
+      archived_at: null,
+    };
+    tenantsStore.set(tenant.id, tenant);
+    tenantMembersStore.set(`${tenant.id}:${ownerUser.id}`, {
+      id: nextTenantMemberId++,
+      tenant_id: tenant.id,
+      user_id: ownerUser.id,
+      role: 'owner',
+      status: 'active',
+      invited_by: null,
+      joined_at: ts,
+      removed_at: null,
+      updated_at: ts,
+    });
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: 'founder',
+      action: 'tenant_create',
+      target_type: 'tenant',
+      target_id: String(tenant.id),
+      reason: String(body.reason || '').trim(),
+      details: { slug: tenant.slug, owner_user_id: ownerUser.id },
+    });
+    res.status(201).json({ tenant: formatAdminTenantRow(tenant) });
+  });
+
+  app.get('/api/admin/tenants/:id', (req, res) => {
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder', 'staff'],
+      requiredPermission: 'view_users_groups',
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const tenant = tenantsStore.get(id);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    if (auth.account.role === 'staff' && auth.user && !canStaffAccessTenant(auth.user, tenant.id)) {
+      res.status(403).json({
+        error: 'Admin Pegawai hanya dapat mengakses grup yang menjadi keanggotaan aktifnya atau diberi izin khusus.',
+      });
+      return;
+    }
+    const members = Array.from(tenantMembersStore.values())
+      .filter((m) => m.tenant_id === tenant.id)
+      .map((m) => {
+        const u = usersStore.get(m.user_id);
+        return {
+          user_id: m.user_id,
+          username: u?.username || `user_${m.user_id}`,
+          email: u?.email || '',
+          display_name: u?.display_name || '',
+          role: m.role,
+          status: m.status,
+          joined_at: m.joined_at,
+        };
+      });
+    res.json({ tenant: formatAdminTenantRow(tenant), members });
+  });
+
+  function handleAdminUpdateTenant(req: express.Request, res: express.Response) {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder'],
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const tenant = tenantsStore.get(id);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    if (body.name !== undefined) {
+      const nc = checkSafeText(body.name, 80, false);
+      if (!nc.ok) {
+        res.status(400).json({ error: `Nama grup: ${nc.reason}` });
+        return;
+      }
+      tenant.name = nc.text;
+    }
+    if (body.group_type !== undefined) {
+      const gt = String(body.group_type || '').trim().toLowerCase();
+      if (!GROUP_TYPE_SET.has(gt)) {
+        res.status(400).json({ error: 'Tipe grup tidak valid.' });
+        return;
+      }
+      tenant.group_type = gt as GroupType;
+      tenant.kind = mapGroupTypeToKind(tenant.group_type);
+    }
+    if (body.description !== undefined) {
+      tenant.description = String(body.description || '').trim().slice(0, 240);
+    }
+    if (body.visibility_default !== undefined) {
+      const vis = String(body.visibility_default || '').trim().toLowerCase();
+      if (!TENANT_VISIBILITY_SET.has(vis)) {
+        res.status(400).json({ error: 'Visibilitas default tidak valid.' });
+        return;
+      }
+      tenant.visibility_default = vis as TenantVisibility;
+    }
+    if (typeof body.archived === 'boolean') {
+      tenant.archived_at = body.archived ? nowSec() : null;
+    }
+    tenant.updated_at = nowSec();
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: 'founder',
+      action: typeof body.archived === 'boolean' ? (body.archived ? 'tenant_archive' : 'tenant_unarchive') : 'tenant_update',
+      target_type: 'tenant',
+      target_id: String(tenant.id),
+      reason: String(body.reason || '').trim(),
+      details: { slug: tenant.slug, archived_at: tenant.archived_at },
+    });
+    res.json({ tenant: formatAdminTenantRow(tenant) });
+  }
+
+  app.put('/api/admin/tenants/:id', handleAdminUpdateTenant);
+  app.patch('/api/admin/tenants/:id', handleAdminUpdateTenant);
+
+  app.delete('/api/admin/tenants/:id', (req, res) => {
+    if (!isAdminMutationOriginValid(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const auth = requireVerifiedAdmin(req, {
+      allowedRoles: ['founder'],
+      requireStepUp: true,
+      body,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const id = Number(req.params.id);
+    const tenant = tenantsStore.get(id);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    const deletedSlug = tenant.slug;
+    for (const [k, m] of tenantMembersStore.entries()) {
+      if (m.tenant_id === id) tenantMembersStore.delete(k);
+    }
+    for (const [iid, inv] of tenantInvitesStore.entries()) {
+      if (inv.tenant_id === id) tenantInvitesStore.delete(iid);
+    }
+    for (const [cid, c] of timelineCardsStore.entries()) {
+      if (c.tenant_id === id) timelineCardsStore.delete(cid);
+    }
+    for (const [cmid, cm] of timelineCommentsStore.entries()) {
+      if (cm.tenant_id === id) timelineCommentsStore.delete(cmid);
+    }
+    tenantsStore.delete(id);
+
+    writeAdminAuditLog({
+      actor_admin_key: auth.account.admin_key,
+      actor_label: auth.actorLabel,
+      actor_role: 'founder',
+      action: 'tenant_delete_permanent',
+      target_type: 'tenant',
+      target_id: String(id),
+      reason: String(body.reason || '').trim(),
+      details: { slug: deletedSlug },
+    });
+    res.json({ ok: true, deleted_tenant_id: id });
+  });
+
+  app.get('/api/admin/audit-logs', (req, res) => {
+    const auth = requireVerifiedAdmin(req, { allowedRoles: ['founder', 'staff'] });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error, code: auth.code });
+      return;
+    }
+    const logs = adminAuditLogsStore
+      .filter((item) => {
+        if (auth.account.role === 'founder') return true;
+        return (
+          item.actor_admin_key === auth.account.admin_key ||
+          item.target_type === 'comment'
+        );
+      })
+      .slice(0, 120);
+    res.json({ logs });
+  });
+
+  function findTenantBySlug(rawSlug: string): TenantRow | undefined {
+    const s = sanitizeTenantSlug(rawSlug);
+    for (const t of tenantsStore.values()) {
+      if (t.slug === s && t.archived_at === null) return t;
+    }
+    return undefined;
+  }
+
+  function getActiveMember(tenantId: number, userId: number): TenantMemberRow | undefined {
+    const row = tenantMembersStore.get(`${tenantId}:${userId}`);
+    return row && row.status === 'active' ? row : undefined;
+  }
+
+  function countActiveTenantMembers(tenantId: number): number {
+    let cnt = 0;
+    for (const m of tenantMembersStore.values()) {
+      if (m.tenant_id === tenantId && m.status === 'active') cnt += 1;
+    }
+    return cnt;
+  }
+
+  function countActiveTenantOwners(tenantId: number): number {
+    let cnt = 0;
+    for (const m of tenantMembersStore.values()) {
+      if (m.tenant_id === tenantId && m.status === 'active' && m.role === 'owner') cnt += 1;
+    }
+    return cnt;
+  }
+
+  function getManagedTenantIds(userId: number): Set<number> {
+    const ids = new Set<number>();
+    for (const m of tenantMembersStore.values()) {
+      if (m.user_id === userId && m.status === 'active' && (m.role === 'owner' || m.role === 'admin')) {
+        ids.add(m.tenant_id);
+      }
+    }
+    return ids;
+  }
+
+  function formatTenantSummary(t: TenantRow, myRole: TenantMemberRole) {
+    return {
+      id: t.id,
+      slug: t.slug,
+      name: t.name,
+      kind: t.kind,
+      group_type: t.group_type || inferGroupTypeFromKind(t.kind),
+      description: t.description,
+      visibility_default: t.visibility_default,
+      owner_user_id: t.owner_user_id,
+      my_role: myRole,
+      active_member_count: countActiveTenantMembers(t.id),
+      created_at: t.created_at,
+      updated_at: t.updated_at,
+    };
+  }
+
+  function canReadTimelineCard(card: TimelineCardRow, viewerId: number | null): { ok: boolean; status: number } {
+    if (card.status !== 'active') return { ok: false, status: 404 };
+    if (card.visibility_scope === 'public') return { ok: true, status: 200 };
+    if (!viewerId) return { ok: false, status: 401 };
+    if (card.user_id === viewerId) {
+      if (card.visibility_scope === 'tenant' && card.tenant_id !== null) {
+        return getActiveMember(card.tenant_id, viewerId)
+          ? { ok: true, status: 200 }
+          : { ok: false, status: 403 };
+      }
+      return { ok: true, status: 200 };
+    }
+    if (card.visibility_scope === 'friends') {
+      return userFriendsStore.has(`${viewerId}:${card.user_id}`)
+        ? { ok: true, status: 200 }
+        : { ok: false, status: 403 };
+    }
+    if (card.visibility_scope === 'tenant' && card.tenant_id !== null) {
+      return getActiveMember(card.tenant_id, viewerId)
+        ? { ok: true, status: 200 }
+        : { ok: false, status: 403 };
+    }
+    return { ok: false, status: 403 };
+  }
+
+  function countVisibleTimelineComments(cardId: number, tenantId: number | null): number {
+    let cnt = 0;
+    for (const c of timelineCommentsStore.values()) {
+      if (
+        c.card_id === cardId &&
+        (c.tenant_id ?? null) === (tenantId ?? null) &&
+        isCommentVisiblePublicly(c.admin_status, c.owner_status)
+      ) {
+        cnt += 1;
+      }
+    }
+    return cnt;
+  }
+
+  function writeAuditLog(params: {
+    comment_id: number;
+    tenant_id: number | null;
+    card_id: number;
+    actor_user_id: number | null;
+    actor_label: string;
+    actor_scope: ModerationActorScope;
+    action: string;
+    prev_status: string;
+    next_status: string;
+  }): void {
+    moderationAuditStore.push({
+      id: nextAuditId++,
+      ...params,
+      created_at: nowSec(),
+    });
+  }
+
+  // =========================================================================
+  // BAGIAN A — API TENANT & KEANGGOTAAN
+  // =========================================================================
+  app.post('/api/tenants', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+      return;
+    }
+    const netHash = hashNetwork(req) || `u:${sess.user.id}`;
+    if (!checkRateLimit(`tenant_create:${netHash}`, 10, 3600)) {
+      res.status(429).json({ error: 'Terlalu banyak pembuatan grup. Coba lagi nanti.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const nameCheck = checkSafeText(body.name, 80, false);
+    if (!nameCheck.ok) {
+      res.status(400).json({ error: `Nama grup: ${nameCheck.reason}` });
+      return;
+    }
+    const slug = sanitizeTenantSlug(body.slug || nameCheck.text);
+    if (!isValidTenantSlug(slug)) {
+      res.status(400).json({ error: 'Tautan tidak valid (3–48 karakter, huruf kecil/angka/strip, bukan kata cadangan).' });
+      return;
+    }
+    if (findTenantBySlug(slug)) {
+      res.status(409).json({ error: 'Tautan grup sudah digunakan.' });
+      return;
+    }
+    let resolvedGroupType: GroupType;
+    let resolvedKind: TenantKind;
+    if (body.group_type !== undefined) {
+      const gt = String(body.group_type || '').trim().toLowerCase();
+      if (!GROUP_TYPE_SET.has(gt)) {
+        res.status(400).json({ error: 'Tipe grup harus tim, grup, kantor, komunitas, atau perusahaan.' });
+        return;
+      }
+      resolvedGroupType = gt as GroupType;
+      resolvedKind = mapGroupTypeToKind(resolvedGroupType);
+    } else {
+      const kind = String(body.kind || 'team').trim().toLowerCase();
+      if (!TENANT_KIND_SET.has(kind)) {
+        res.status(400).json({ error: 'Tipe grup tidak valid.' });
+        return;
+      }
+      resolvedKind = kind as TenantKind;
+      resolvedGroupType = inferGroupTypeFromKind(resolvedKind);
+    }
+    const vis = String(body.visibility_default || 'tenant').trim().toLowerCase();
+    if (!TENANT_VISIBILITY_SET.has(vis)) {
+      res.status(400).json({ error: 'Visibilitas default tidak valid.' });
+      return;
+    }
+    const rawDesc = String(body.description || '').trim();
+    if (rawDesc) {
+      const descCheck = checkSafeText(rawDesc, 240, true);
+      if (!descCheck.ok) {
+        res.status(400).json({ error: `Deskripsi: ${descCheck.reason}` });
+        return;
+      }
+    }
+
+    const ts = nowSec();
+    const tenant: TenantRow = {
+      id: nextTenantId++,
+      slug,
+      name: nameCheck.text,
+      kind: resolvedKind,
+      group_type: resolvedGroupType,
+      description: rawDesc.slice(0, 240),
+      visibility_default: vis as TenantVisibility,
+      owner_user_id: sess.user.id,
+      created_at: ts,
+      updated_at: ts,
+      archived_at: null,
+    };
+    tenantsStore.set(tenant.id, tenant);
+    tenantMembersStore.set(`${tenant.id}:${sess.user.id}`, {
+      id: nextTenantMemberId++,
+      tenant_id: tenant.id,
+      user_id: sess.user.id,
+      role: 'owner',
+      status: 'active',
+      invited_by: null,
+      joined_at: ts,
+      removed_at: null,
+      updated_at: ts,
+    });
+    res.status(201).json({ tenant: formatTenantSummary(tenant, 'owner') });
+  });
+
+  app.get('/api/tenants', (req, res) => {
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const list: ReturnType<typeof formatTenantSummary>[] = [];
+    for (const m of tenantMembersStore.values()) {
+      if (m.user_id !== sess.user.id || m.status !== 'active') continue;
+      const t = tenantsStore.get(m.tenant_id);
+      if (!t || t.archived_at !== null) continue;
+      list.push(formatTenantSummary(t, m.role));
+    }
+    list.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
+    res.json({ tenants: list });
+  });
+
+  app.get('/api/tenants/:slug', (req, res) => {
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+      return;
+    }
+    const tenant = findTenantBySlug(req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    const myMember = getActiveMember(tenant.id, sess.user.id);
+    if (!myMember) {
+      res.status(403).json({ error: 'Kamu bukan anggota aktif grup ini.' });
+      return;
+    }
+    const members = Array.from(tenantMembersStore.values())
+      .filter((m) => m.tenant_id === tenant.id)
+      .sort((a, b) => a.id - b.id)
+      .map((m) => {
+        const u = usersStore.get(m.user_id);
+        return {
+          id: m.id,
+          tenant_id: m.tenant_id,
+          user_id: m.user_id,
+          username: u ? u.username : `user_${m.user_id}`,
+          display_name: u ? u.display_name : '',
+          role: m.role,
+          status: m.status,
+          joined_at: m.joined_at,
+          removed_at: m.removed_at,
+          updated_at: m.updated_at,
+        };
+      });
+    const invites = Array.from(tenantInvitesStore.values())
+      .filter((inv) => inv.tenant_id === tenant.id && inv.accepted_at === null)
+      .map((inv) => ({
+        id: inv.id,
+        invitee_email_or_user_id: inv.invitee_email_or_user_id,
+        role: inv.role,
+        expires_at: inv.expires_at,
+        accepted_at: inv.accepted_at,
+        created_at: inv.created_at,
+      }));
+    res.json({
+      tenant: formatTenantSummary(tenant, myMember.role),
+      members,
+      invites,
+    });
+  });
+
+  app.patch('/api/tenants/:slug', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const tenant = findTenantBySlug(req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    const myMember = getActiveMember(tenant.id, sess.user.id);
+    if (!myMember || (myMember.role !== 'owner' && myMember.role !== 'admin')) {
+      res.status(403).json({ error: 'Hanya owner atau admin grup yang dapat mengubah info.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.name !== undefined) {
+      const nc = checkSafeText(body.name, 80, false);
+      if (!nc.ok) {
+        res.status(400).json({ error: `Nama grup: ${nc.reason}` });
+        return;
+      }
+      tenant.name = nc.text;
+    }
+    if (body.group_type !== undefined) {
+      const gt = String(body.group_type || '').trim().toLowerCase();
+      if (!GROUP_TYPE_SET.has(gt)) {
+        res.status(400).json({ error: 'Tipe grup harus tim, grup, kantor, komunitas, atau perusahaan.' });
+        return;
+      }
+      tenant.group_type = gt as GroupType;
+      tenant.kind = mapGroupTypeToKind(tenant.group_type);
+    }
+    if (body.description !== undefined) {
+      const rawDesc = String(body.description || '').trim();
+      if (rawDesc) {
+        const dc = checkSafeText(rawDesc, 240, true);
+        if (!dc.ok) {
+          res.status(400).json({ error: `Deskripsi: ${dc.reason}` });
+          return;
+        }
+        tenant.description = dc.text;
+      } else {
+        tenant.description = '';
+      }
+    }
+    if (body.visibility_default !== undefined) {
+      const vis = String(body.visibility_default || '').trim().toLowerCase();
+      if (!TENANT_VISIBILITY_SET.has(vis)) {
+        res.status(400).json({ error: 'Visibilitas default tidak valid.' });
+        return;
+      }
+      tenant.visibility_default = vis as TenantVisibility;
+    }
+    tenant.updated_at = nowSec();
+    res.json({ tenant: formatTenantSummary(tenant, myMember.role) });
+  });
+
+  app.post('/api/tenants/:slug/members', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const tenant = findTenantBySlug(req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    const myMember = getActiveMember(tenant.id, sess.user.id);
+    if (!myMember || (myMember.role !== 'owner' && myMember.role !== 'admin')) {
+      res.status(403).json({ error: 'Hanya owner atau admin grup yang dapat menambah anggota.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawId = String(body.identifier || body.email || body.username || '').trim();
+    if (!rawId) {
+      res.status(400).json({ error: 'Masukkan email, username, atau user ID.' });
+      return;
+    }
+    const rawRole = String(body.role || 'member').trim().toLowerCase();
+    const role: TenantMemberRole =
+      rawRole === 'admin' && TENANT_ROLE_SET.has(rawRole) ? 'admin' : 'member';
+
+    let targetUser: UserRow | undefined;
+    if (/^\d+$/.test(rawId)) {
+      targetUser = usersStore.get(Number(rawId));
+    } else if (rawId.includes('@')) {
+      const lowered = rawId.toLowerCase();
+      for (const u of usersStore.values()) {
+        if (u.email.toLowerCase() === lowered) {
+          targetUser = u;
+          break;
+        }
+      }
+    } else {
+      targetUser = findUserByUsername(rawId.toLowerCase().replace(/^@/, ''));
+    }
+
+    const ts = nowSec();
+    if (targetUser) {
+      const key = `${tenant.id}:${targetUser.id}`;
+      const existing = tenantMembersStore.get(key);
+      if (existing && existing.status === 'active') {
+        res.status(409).json({ error: 'Pengguna sudah menjadi anggota aktif.' });
+        return;
+      }
+      const next: TenantMemberRow = {
+        id: existing ? existing.id : nextTenantMemberId++,
+        tenant_id: tenant.id,
+        user_id: targetUser.id,
+        role: existing && existing.role === 'owner' ? 'member' : role,
+        status: 'active',
+        invited_by: sess.user.id,
+        joined_at: ts,
+        removed_at: null,
+        updated_at: ts,
+      };
+      tenantMembersStore.set(key, next);
+      tenant.updated_at = ts;
+      res.status(201).json({
+        ok: true,
+        message: `Anggota @${targetUser.username} berhasil ditambahkan.`,
+        member: next,
+      });
+      return;
+    }
+
+    // Create minimal token-hashed invite for unregistered email/identifier
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const invite: TenantInviteRow = {
+      id: nextTenantInviteId++,
+      tenant_id: tenant.id,
+      invitee_email_or_user_id: rawId.slice(0, 120),
+      token_hash: sha256Hex(rawToken),
+      role,
+      expires_at: ts + 7 * 86400,
+      accepted_at: null,
+      created_at: ts,
+    };
+    tenantInvitesStore.set(invite.id, invite);
+    res.status(201).json({
+      ok: true,
+      message: `Pengguna belum terdaftar; undangan dibuat untuk ${invite.invitee_email_or_user_id}.`,
+      invite_token: rawToken,
+    });
+  });
+
+  app.patch('/api/tenants/:slug/members/:userId', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const tenant = findTenantBySlug(req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    const myMember = getActiveMember(tenant.id, sess.user.id);
+    if (!myMember || (myMember.role !== 'owner' && myMember.role !== 'admin')) {
+      res.status(403).json({ error: 'Hanya owner atau admin grup yang dapat mengubah anggota.' });
+      return;
+    }
+    const targetUserId = Number(req.params.userId);
+    const key = `${tenant.id}:${targetUserId}`;
+    const target = tenantMembersStore.get(key);
+    if (!target) {
+      res.status(404).json({ error: 'Anggota tidak ditemukan.' });
+      return;
+    }
+    if (target.role === 'owner' && myMember.role !== 'owner') {
+      res.status(403).json({ error: 'Admin tidak dapat mengubah atau melepas owner.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const ts = nowSec();
+    const activeOwners = countActiveTenantOwners(tenant.id);
+
+    if (body.status === 'removed') {
+      if (target.role === 'owner' && target.status === 'active' && activeOwners <= 1) {
+        res.status(409).json({ error: 'Tidak dapat melepas owner terakhir tanpa transfer kepemilikan.' });
+        return;
+      }
+      target.status = 'removed';
+      target.removed_at = ts;
+      target.updated_at = ts;
+      tenant.updated_at = ts;
+      res.json({ ok: true, message: 'Anggota dilepas; akses grup langsung dicabut.', member: target });
+      return;
+    }
+
+    if (body.role !== undefined) {
+      const nextRole = String(body.role).trim().toLowerCase();
+      if (!TENANT_ROLE_SET.has(nextRole)) {
+        res.status(400).json({ error: 'Peran tidak valid.' });
+        return;
+      }
+      if (nextRole === 'owner' && myMember.role !== 'owner') {
+        res.status(403).json({ error: 'Hanya owner yang dapat menunjuk owner baru.' });
+        return;
+      }
+      if (
+        target.role === 'owner' &&
+        nextRole !== 'owner' &&
+        target.status === 'active' &&
+        activeOwners <= 1
+      ) {
+        res.status(409).json({ error: 'Tidak dapat menurunkan peran owner terakhir.' });
+        return;
+      }
+      target.role = nextRole as TenantMemberRole;
+      if (nextRole === 'owner') tenant.owner_user_id = target.user_id;
+      target.updated_at = ts;
+      tenant.updated_at = ts;
+      res.json({ ok: true, message: `Peran diperbarui menjadi ${nextRole}.`, member: target });
+      return;
+    }
+
+    res.status(400).json({ error: 'Tidak ada perubahan yang dikirim.' });
+  });
+
+  app.post('/api/tenants/:slug/leave', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const tenant = findTenantBySlug(req.params.slug);
+    if (!tenant) {
+      res.status(404).json({ error: 'Grup tidak ditemukan.' });
+      return;
+    }
+    const myMember = getActiveMember(tenant.id, sess.user.id);
+    if (!myMember) {
+      res.status(404).json({ error: 'Kamu bukan anggota aktif grup ini.' });
+      return;
+    }
+    if (myMember.role === 'owner' && countActiveTenantOwners(tenant.id) <= 1) {
+      res.status(409).json({
+        error: 'Kamu adalah owner terakhir. Transfer kepemilikan terlebih dahulu sebelum keluar.',
+      });
+      return;
+    }
+    const ts = nowSec();
+    myMember.status = 'removed';
+    myMember.removed_at = ts;
+    myMember.updated_at = ts;
+    tenant.updated_at = ts;
+    res.json({ ok: true, message: 'Kamu telah keluar dari grup.' });
+  });
+
+  // =========================================================================
+  // REDIRECT LEGACY /tenant -> /grup & /jejak-harian -> /gariswaktu
+  // =========================================================================
+  app.get('/tenant', (_req, res) => {
+    res.redirect(301, '/grup');
+  });
+
+  app.get('/tenant/:slug', (req, res) => {
+    const cleanSlug = sanitizeTenantSlug(req.params.slug);
+    res.redirect(301, cleanSlug ? `/grup/${encodeURIComponent(cleanSlug)}` : '/grup');
+  });
+
+  app.get('/jejak-harian', (_req, res) => {
+    res.redirect(301, '/gariswaktu');
+  });
+
+  app.get('/api/gariswaktu', (req, res) => {
+    const sess = getSessionUser(req);
+    const rawScope = String(req.query.scope || 'public').trim().toLowerCase();
+    const scope: TenantVisibility = TENANT_VISIBILITY_SET.has(rawScope)
+      ? (rawScope as TenantVisibility)
+      : 'public';
+
+    let targetTenant: TenantRow | undefined;
+    if (scope === 'friends' && !sess) {
+      res.status(401).json({ error: 'Silakan login untuk melihat garis waktu teman.' });
+      return;
+    }
+    if (scope === 'tenant') {
+      if (!sess) {
+        res.status(401).json({ error: 'Silakan login untuk melihat garis waktu grup.' });
+        return;
+      }
+      const slug = sanitizeTenantSlug(req.query.grup || req.query.tenant);
+      if (!slug) {
+        res.status(400).json({ error: 'Pilih grup terlebih dahulu.' });
+        return;
+      }
+      targetTenant = findTenantBySlug(slug);
+      if (!targetTenant) {
+        res.status(404).json({ error: 'Grup tidak ditemukan.' });
+        return;
+      }
+      if (!getActiveMember(targetTenant.id, sess.user.id)) {
+        res.status(403).json({ error: 'Akses ditolak: kamu bukan anggota aktif grup ini.' });
+        return;
+      }
+    }
+
+    const cards = Array.from(timelineCardsStore.values())
+      .filter((c) => {
+        if (c.status !== 'active') return false;
+        if (c.visibility_scope !== scope) return false;
+        if (scope === 'public') return true;
+        if (scope === 'friends' && sess) {
+          return c.user_id === sess.user.id || userFriendsStore.has(`${sess.user.id}:${c.user_id}`);
+        }
+        if (scope === 'tenant' && targetTenant) {
+          return c.tenant_id === targetTenant.id;
+        }
+        return false;
+      })
+      .sort((a, b) => b.updated_at - a.updated_at || b.created_at - a.created_at || b.id - a.id)
+      .slice(0, GARISWAKTU_RULES.MAX_PUBLIC_CARDS)
+      .map((c) => {
+        const t = c.tenant_id ? tenantsStore.get(c.tenant_id) : undefined;
+        const primary = c.entries[0] || {
+          time: '00:00',
+          category: 'diary',
+          category_label: 'Diary',
+          text: '',
+        };
+        // Strictly omit user_id, owner_id, email, username, alias, role, entry_date, amounts, and vanity metrics
+        return {
+          id: c.id,
+          date_label: c.date_label,
+          time: primary.time,
+          category: primary.category,
+          category_label: primary.category_label,
+          text: primary.text,
+          visibility_scope: c.visibility_scope,
+          tenant_slug: t ? t.slug : null,
+          tenant_name: t ? t.name : null,
+          comment_count: countVisibleTimelineComments(c.id, c.tenant_id),
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+          is_owner: sess ? c.user_id === sess.user.id : false,
+          ...(c.entries.length > 1 ? { entries: c.entries } : {}),
+        };
+      });
+
+    res.json({ cards, scope });
+  });
+
+  app.post('/api/gariswaktu/preview', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const entryDate = String(body.entry_date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) {
+      res.status(400).json({ error: 'Format tanggal tidak valid.' });
+      return;
+    }
+    const role: GarisWaktuRole = isValidGarisWaktuRole(body.role) ? body.role : 'Karyawan';
+    const rawScope = String(body.visibility_scope || 'public').trim().toLowerCase();
+    const scope: TenantVisibility = TENANT_VISIBILITY_SET.has(rawScope)
+      ? (rawScope as TenantVisibility)
+      : 'public';
+
+    if (scope === 'tenant') {
+      const tenant = findTenantBySlug(String(body.tenant_slug || ''));
+      if (!tenant || !getActiveMember(tenant.id, sess.user.id)) {
+        res.status(403).json({ error: 'Kamu bukan anggota aktif grup tersebut.' });
+        return;
+      }
+    }
+
+    const dayEntries = Array.from(entriesStore.values()).filter(
+      (e) => e.user_id === sess.user.id && e.entry_date === entryDate,
+    );
+    const filtered = filterDayEntriesForTimeline(dayEntries);
+    const canSubmit = filtered.passed.length >= GARISWAKTU_RULES.MIN_ENTRIES_PER_CARD;
+
+    res.json({
+      date_label: formatCoarseDateLabel(entryDate),
+      sample_alias: `${role} · #27`,
+      role,
+      passed_entries: filtered.passed,
+      skipped_entries: filtered.skipped,
+      can_submit: canSubmit,
+      reason: canSubmit
+        ? ''
+        : `Minimal ${GARISWAKTU_RULES.MIN_ENTRIES_PER_CARD} catatan aman diperlukan.`,
+    });
+  });
+
+  app.post('/api/gariswaktu', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+      return;
+    }
+    const netHash = hashNetwork(req) || `u:${sess.user.id}`;
+    if (!checkRateLimit(`gw_submit:${netHash}`, 10, 3600)) {
+      res.status(429).json({ error: 'Terlalu banyak kiriman. Coba lagi nanti.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const entryDate = String(body.entry_date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) {
+      res.status(400).json({ error: 'Format tanggal tidak valid.' });
+      return;
+    }
+    const role: GarisWaktuRole = isValidGarisWaktuRole(body.role) ? body.role : 'Karyawan';
+    if (body.consent !== true) {
+      res.status(400).json({ error: 'Harap centang persetujuan terlebih dahulu.' });
+      return;
+    }
+    const rawScope = String(body.visibility_scope || 'public').trim().toLowerCase();
+    if (!TENANT_VISIBILITY_SET.has(rawScope)) {
+      res.status(400).json({ error: 'Cakupan visibilitas tidak valid.' });
+      return;
+    }
+    const scope = rawScope as TenantVisibility;
+
+    let tenantId: number | null = null;
+    let tenantSlug: string | null = null;
+    let tenantName: string | null = null;
+    if (scope === 'tenant') {
+      const tenant = findTenantBySlug(String(body.tenant_slug || ''));
+      if (!tenant || !getActiveMember(tenant.id, sess.user.id)) {
+        res.status(403).json({ error: 'Kamu bukan anggota aktif grup tersebut.' });
+        return;
+      }
+      tenantId = tenant.id;
+      tenantSlug = tenant.slug;
+      tenantName = tenant.name;
+    }
+
+    const dayEntries = Array.from(entriesStore.values()).filter(
+      (e) => e.user_id === sess.user.id && e.entry_date === entryDate,
+    );
+    const filtered = filterDayEntriesForTimeline(dayEntries);
+    const requestedIndices = Array.isArray(body.entry_indices)
+      ? body.entry_indices
+          .map((n) => Number(n))
+          .filter((n) => Number.isInteger(n) && n >= 0 && n < filtered.passed.length)
+      : null;
+    const selectedEntries = (
+      requestedIndices && requestedIndices.length > 0
+        ? Array.from(new Set(requestedIndices)).map((idx) => filtered.passed[idx])
+        : filtered.passed
+    ).slice(0, GARISWAKTU_RULES.MAX_ENTRIES_PER_CARD);
+
+    if (selectedEntries.length < GARISWAKTU_RULES.MIN_ENTRIES_PER_CARD) {
+      res.status(400).json({
+        error: `Minimal ${GARISWAKTU_RULES.MIN_ENTRIES_PER_CARD} catatan aman diperlukan.`,
+      });
+      return;
+    }
+
+    // Store 1 row per entry so 1 entry = 1 card_id = 1 unambiguous comment target
+    const ts = nowSec();
+    const dateLabel = formatCoarseDateLabel(entryDate);
+    const createdCards = selectedEntries.map((entry, idx) => {
+      const cardTs = ts + idx;
+      const card: TimelineCardRow = {
+        id: nextTimelineCardId++,
+        user_id: sess.user.id,
+        tenant_id: tenantId,
+        visibility_scope: scope,
+        entry_date: entryDate,
+        role,
+        alias: `${entry.category_label} · ${entry.time}`,
+        date_label: dateLabel,
+        entries: [entry],
+        status: 'active',
+        report_count: 0,
+        hidden_reason: '',
+        created_at: cardTs,
+        updated_at: cardTs,
+      };
+      timelineCardsStore.set(card.id, card);
+      return {
+        id: card.id,
+        date_label: card.date_label,
+        time: entry.time,
+        category: entry.category,
+        category_label: entry.category_label,
+        text: entry.text,
+        visibility_scope: card.visibility_scope,
+        tenant_slug: tenantSlug,
+        tenant_name: tenantName,
+        comment_count: 0,
+        created_at: card.created_at,
+        updated_at: card.updated_at,
+        is_owner: true,
+      };
+    });
+
+    res.status(201).json({
+      cards: createdCards,
+      card: createdCards[0],
+    });
+  });
+
+  app.delete('/api/gariswaktu/:id', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const cardId = Number(req.params.id);
+    const card = timelineCardsStore.get(cardId);
+    if (!card || card.user_id !== sess.user.id) {
+      res.status(404).json({ error: 'Kartu tidak ditemukan.' });
+      return;
+    }
+    timelineCardsStore.delete(cardId);
+    for (const [k, r] of timelineReportsStore.entries()) {
+      if (r.card_id === cardId) timelineReportsStore.delete(k);
+    }
+    for (const [cid, c] of timelineCommentsStore.entries()) {
+      if (c.card_id === cardId) timelineCommentsStore.delete(cid);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/gariswaktu/:id/report', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const cardId = Number(req.params.id);
+    const card = timelineCardsStore.get(cardId);
+    const sess = getSessionUser(req);
+    const access = card ? canReadTimelineCard(card, sess ? sess.user.id : null) : { ok: false, status: 404 };
+    if (!card || !access.ok) {
+      res.status(access.status).json({ error: 'Kartu tidak ditemukan atau tidak dapat diakses.' });
+      return;
+    }
+    const reporterHash =
+      hashNetwork(req) || `anon:${sha256Hex(String(req.get('user-agent') || 'ua')).slice(0, 16)}`;
+    if (!checkRateLimit(`gw_report:${reporterHash}`, 10, 600)) {
+      res.status(429).json({ error: 'Terlalu banyak laporan. Coba lagi nanti.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawReason = String(body.reason || 'spam').trim();
+    const reason = GARISWAKTU_REPORT_REASONS.has(rawReason) ? rawReason : 'spam';
+    const key = `${cardId}::${reporterHash}`;
+    if (timelineReportsStore.has(key)) {
+      res.json({ ok: true, already_reported: true, hidden: false });
+      return;
+    }
+    timelineReportsStore.set(key, { card_id: cardId, reporter_hash: reporterHash, reason, created_at: nowSec() });
+    card.report_count += 1;
+    card.updated_at = nowSec();
+    let hidden = false;
+    if (card.report_count >= GARISWAKTU_RULES.AUTO_HIDE_REPORTS) {
+      card.status = 'hidden';
+      card.hidden_reason = 'auto_reports';
+      hidden = true;
+      void sendAutoHideAlert({
+        cardId: card.id,
+        alias: card.alias,
+        dateLabel: card.date_label,
+        reportCount: card.report_count,
+        reason,
+      });
+    }
+    res.json({ ok: true, already_reported: false, hidden });
+  });
+
+  // ===== Comments (Login Required + Two-Layer Moderation) =====
+  app.get('/api/gariswaktu/:id/comments', (req, res) => {
+    const cardId = Number(req.params.id);
+    const card = timelineCardsStore.get(cardId);
+    const sess = getSessionUser(req);
+    const access = card ? canReadTimelineCard(card, sess ? sess.user.id : null) : { ok: false, status: 404 };
+    if (!card || !access.ok) {
+      res.status(access.status).json({ error: 'Kartu tidak dapat diakses.', comments: [], visible_count: 0 });
+      return;
+    }
+    const visible = Array.from(timelineCommentsStore.values())
+      .filter(
+        (c) =>
+          c.card_id === cardId &&
+          (c.tenant_id ?? null) === (card.tenant_id ?? null) &&
+          isCommentVisiblePublicly(c.admin_status, c.owner_status),
+      )
+      .sort((a, b) => a.created_at - b.created_at || a.id - b.id)
+      .map((c) => ({
+        id: c.id,
+        card_id: c.card_id,
+        tenant_id: c.tenant_id,
+        author_user_id: c.author_user_id,
+        body_text: c.body_text,
+        admin_status: c.admin_status,
+        owner_status: c.owner_status,
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+      }));
+    res.json({ comments: visible, visible_count: visible.length });
+  });
+
+  app.post('/api/gariswaktu/:id/comments', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Wajib login atau daftar untuk mengirim komentar.' });
+      return;
+    }
+    const cardId = Number(req.params.id);
+    const card = timelineCardsStore.get(cardId);
+    if (!card || card.status !== 'active') {
+      res.status(404).json({ error: 'Kartu tidak ditemukan.' });
+      return;
+    }
+    const access = canReadTimelineCard(card, sess.user.id);
+    if (!access.ok) {
+      res.status(403).json({ error: 'Akses ditolak: entry di luar cakupan atau grup yang diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.website) {
+      res.status(400).json({ error: 'Permintaan ditolak.' });
+      return;
+    }
+    const netHash = hashNetwork(req) || `u:${sess.user.id}`;
+    if (
+      !checkRateLimit(`gw_cmt_10m:${netHash}`, 5, 600) ||
+      !checkRateLimit(`gw_cmt_24h:${netHash}`, 20, 86400)
+    ) {
+      res.status(429).json({ error: 'Terlalu banyak komentar. Coba lagi nanti.' });
+      return;
+    }
+    const safe = checkSafeText(body.body_text, GARISWAKTU_RULES.MAX_COMMENT_LENGTH, true);
+    if (!safe.ok) {
+      res.status(400).json({ error: `Komentar: ${safe.reason}` });
+      return;
+    }
+    const ts = nowSec();
+    const comment: TimelineCommentRow = {
+      id: nextTimelineCommentId++,
+      tenant_id: card.tenant_id,
+      card_id: card.id,
+      owner_user_id: card.user_id,
+      author_user_id: sess.user.id,
+      body_text: safe.text,
+      admin_status: 'pending',
+      owner_status: 'pending',
+      created_at: ts,
+      updated_at: ts,
+      moderated_at: null,
+      moderated_by: '',
+      published_at: null,
+    };
+    timelineCommentsStore.set(comment.id, comment);
+    res.status(201).json({
+      ok: true,
+      id: comment.id,
+      admin_status: 'pending',
+      owner_status: 'pending',
+      message: 'Komentar diterima. Komentar ditinjau admin lalu pemilik catatan sebelum tampil; identitas penulis catatan tetap disembunyikan.',
+    });
+  });
+
+  // Entry Owner Inbox (revoke tenant inbox access if removed from tenant)
+  app.get('/api/gariswaktu/my-inbox', (req, res) => {
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+      return;
+    }
+    const items = Array.from(timelineCommentsStore.values())
+      .filter((c) => {
+        if (c.owner_user_id !== sess.user.id) return false;
+        const card = timelineCardsStore.get(c.card_id);
+        if (!card) return false;
+        if (c.tenant_id !== null && !getActiveMember(c.tenant_id, sess.user.id)) return false;
+        return true;
+      })
+      .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
+      .map((c) => {
+        const card = timelineCardsStore.get(c.card_id);
+        const tenant = c.tenant_id ? tenantsStore.get(c.tenant_id) : undefined;
+        return {
+          id: c.id,
+          card_id: c.card_id,
+          tenant_id: c.tenant_id,
+          author_user_id: c.author_user_id,
+          body_text: c.body_text,
+          admin_status: c.admin_status,
+          owner_status: c.owner_status,
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+          moderated_at: c.moderated_at,
+          moderated_by: c.moderated_by,
+          published_at: c.published_at,
+          card_alias:
+            card && card.entries[0]
+              ? `${card.entries[0].category_label} · ${card.entries[0].time}`
+              : `Entri #${c.card_id}`,
+          card_date_label: card ? card.date_label : '-',
+          visibility_scope: card ? card.visibility_scope : 'public',
+          tenant_slug: tenant ? tenant.slug : null,
+        };
+      });
+    res.json({ comments: items });
+  });
+
+  app.post('/api/gariswaktu/comments/:commentId/owner-moderate', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const sess = getSessionUser(req);
+    if (!sess) {
+      res.status(401).json({ error: 'Belum login.' });
+      return;
+    }
+    const commentId = Number(req.params.commentId);
+    const comment = timelineCommentsStore.get(commentId);
+    if (!comment || comment.owner_user_id !== sess.user.id) {
+      res.status(404).json({ error: 'Komentar tidak ditemukan.' });
+      return;
+    }
+    if (comment.tenant_id !== null && !getActiveMember(comment.tenant_id, sess.user.id)) {
+      res.status(403).json({ error: 'Akses moderasi grup telah dicabut.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const action = String(body.action || '').trim().toLowerCase();
+    if (!OWNER_MODERATION_ACTIONS.has(action)) {
+      res.status(400).json({ error: 'Aksi harus publish atau delete.' });
+      return;
+    }
+    if (action === 'publish') {
+      if (comment.admin_status === 'rejected' || comment.admin_status === 'hidden') {
+        res.status(403).json({
+          error: 'Tidak dapat menerbitkan komentar yang sudah ditolak atau disembunyikan admin.',
+        });
+        return;
+      }
+      if (comment.admin_status !== 'approved') {
+        res.status(409).json({
+          error: 'Menunggu tinjauan admin (Tahap 1) sebelum pemilik entri dapat menerbitkan komentar.',
+        });
+        return;
+      }
+    }
+
+    const prevStatus = comment.owner_status;
+    const nextStatus: CommentOwnerStatus = action === 'publish' ? 'published' : 'deleted';
+    const ts = nowSec();
+    comment.owner_status = nextStatus;
+    comment.updated_at = ts;
+    if (nextStatus === 'published') comment.published_at = ts;
+
+    writeAuditLog({
+      comment_id: comment.id,
+      tenant_id: comment.tenant_id,
+      card_id: comment.card_id,
+      actor_user_id: sess.user.id,
+      actor_label: `user#${sess.user.id}`,
+      actor_scope: 'entry_owner',
+      action,
+      prev_status: `owner:${prevStatus}`,
+      next_status: `owner:${nextStatus}`,
+    });
+
+    res.json({
+      ok: true,
+      id: comment.id,
+      owner_status: comment.owner_status,
+      actor_scope: 'entry_owner',
+    });
+  });
+
+  // Founder / Staff Admin (2FA-verified) & Tenant Admin / Owner Moderation
+  app.get('/api/admin/gariswaktu/comments', (req, res) => {
+    const adminCtx = getAdminSessionContext(req);
+    const hasAdminToken = Boolean(getAdminSessionTokenFromReq(req));
+    let adminAuth: Extract<AdminAuthResult, { ok: true }> | null = null;
+    if (adminCtx || hasAdminToken) {
+      const check = requireVerifiedAdmin(req, {
+        allowedRoles: ['founder', 'staff'],
+        requiredPermission: 'moderate_comments',
+      });
+      if (!check.ok) {
+        res.status(check.status).json({ error: check.error, code: check.code });
+        return;
+      }
+      adminAuth = check;
+    }
+
+    const sess = adminAuth ? null : getSessionUser(req);
+    const managedIds = sess ? getManagedTenantIds(sess.user.id) : new Set<number>();
+
+    if (!adminAuth && managedIds.size === 0) {
+      res.status(403).json({
+        error: 'Akses khusus Admin terverifikasi 2FA atau Owner/Admin Grup.',
+      });
+      return;
+    }
+
+    const isFounder = adminAuth?.account.role === 'founder';
+    const isStaff = adminAuth?.account.role === 'staff';
+    const staffAllowedIds =
+      isStaff && adminAuth?.user ? getStaffAccessibleTenantIds(adminAuth.user) : new Set<number>();
+    const actorScope: ModerationActorScope = adminAuth ? 'founder_admin' : 'tenant_admin';
+
+    const statusParam = String(req.query.status || 'pending').trim().toLowerCase();
+    const targetStatus = COMMENT_ADMIN_STATUS_SET.has(statusParam) ? statusParam : 'pending';
+    const tenantFilter = String(req.query.grup || req.query.tenant || 'all').trim().toLowerCase();
+
+    let filterTenantId: number | null | 'all' | 'public' | 'friends' = 'all';
+    if (tenantFilter === 'public' || tenantFilter === 'friends') {
+      if (!isFounder) {
+        res.status(403).json({
+          error: 'Hanya Founder Admin yang dapat memoderasi cakupan publik/teman.',
+        });
+        return;
+      }
+      filterTenantId = tenantFilter;
+    } else if (tenantFilter && tenantFilter !== 'all') {
+      const t = findTenantBySlug(tenantFilter);
+      if (!t) {
+        res.status(404).json({ error: 'Grup tidak ditemukan.' });
+        return;
+      }
+      if (!isFounder) {
+        const canMod = isStaff ? staffAllowedIds.has(t.id) : managedIds.has(t.id);
+        if (!canMod) {
+          res.status(403).json({ error: 'Tidak berwenang memoderasi grup ini.' });
+          return;
+        }
+      }
+      filterTenantId = t.id;
+    }
+
+    const items = Array.from(timelineCommentsStore.values())
+      .filter((c) => {
+        if (c.admin_status !== targetStatus) return false;
+        const card = timelineCardsStore.get(c.card_id);
+        if (!isFounder) {
+          const allowedSet = isStaff ? staffAllowedIds : managedIds;
+          if (c.tenant_id === null || !allowedSet.has(c.tenant_id)) return false;
+        }
+        if (filterTenantId === 'public') return card?.visibility_scope === 'public';
+        if (filterTenantId === 'friends') return card?.visibility_scope === 'friends';
+        if (typeof filterTenantId === 'number') return c.tenant_id === filterTenantId;
+        return true;
+      })
+      .sort((a, b) => b.created_at - a.created_at || b.id - a.id)
+      .slice(0, 100)
+      .map((c) => {
+        const card = timelineCardsStore.get(c.card_id);
+        const tenant = c.tenant_id ? tenantsStore.get(c.tenant_id) : undefined;
+        const auditLogs = moderationAuditStore
+          .filter((a) => a.comment_id === c.id)
+          .sort((a, b) => b.created_at - a.created_at || b.id - a.id);
+        return {
+          id: c.id,
+          card_id: c.card_id,
+          tenant_id: c.tenant_id,
+          author_user_id: c.author_user_id,
+          body_text: c.body_text,
+          admin_status: c.admin_status,
+          owner_status: c.owner_status,
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+          moderated_at: c.moderated_at,
+          moderated_by: c.moderated_by,
+          published_at: c.published_at,
+          card_alias:
+            card && card.entries[0]
+              ? `${card.entries[0].category_label} · ${card.entries[0].time}`
+              : `Entri #${c.card_id}`,
+          card_date_label: card ? card.date_label : '-',
+          visibility_scope: card ? card.visibility_scope : 'public',
+          tenant_slug: tenant ? tenant.slug : null,
+          audit_logs: auditLogs,
+        };
+      });
+
+    res.json({ comments: items, status: targetStatus, actor_scope: actorScope });
+  });
+
+  app.post('/api/admin/gariswaktu/comments/:commentId/moderate', (req, res) => {
+    const adminCtx = getAdminSessionContext(req);
+    const hasAdminToken = Boolean(getAdminSessionTokenFromReq(req));
+    let adminAuth: Extract<AdminAuthResult, { ok: true }> | null = null;
+    if (adminCtx || hasAdminToken) {
+      if (!isAdminMutationOriginValid(req)) {
+        res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+        return;
+      }
+      const check = requireVerifiedAdmin(req, {
+        allowedRoles: ['founder', 'staff'],
+        requiredPermission: 'moderate_comments',
+      });
+      if (!check.ok) {
+        res.status(check.status).json({ error: check.error, code: check.code });
+        return;
+      }
+      adminAuth = check;
+    }
+
+    const sess = adminAuth ? null : getSessionUser(req);
+    const managedIds = sess ? getManagedTenantIds(sess.user.id) : new Set<number>();
+
+    if (!adminAuth && managedIds.size === 0) {
+      res.status(403).json({
+        error: 'Akses khusus Admin terverifikasi 2FA atau Owner/Admin Grup.',
+      });
+      return;
+    }
+    if (!adminAuth && !isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
+      return;
+    }
+    const commentId = Number(req.params.commentId);
+    const comment = timelineCommentsStore.get(commentId);
+    if (!Number.isInteger(commentId) || commentId <= 0 || !comment) {
+      res.status(404).json({ error: 'Komentar tidak ditemukan.' });
+      return;
+    }
+
+    const isFounder = adminAuth?.account.role === 'founder';
+    const isStaff = adminAuth?.account.role === 'staff';
+    if (!isFounder) {
+      const allowedSet =
+        isStaff && adminAuth?.user ? getStaffAccessibleTenantIds(adminAuth.user) : managedIds;
+      const isAllowed = comment.tenant_id !== null && allowedSet.has(comment.tenant_id);
+      if (!isAllowed) {
+        res.status(403).json({
+          error: 'Tidak berwenang memoderasi komentar di luar grup yang diizinkan.',
+        });
+        return;
+      }
+    }
+
+    const actorScope: ModerationActorScope = adminAuth ? 'founder_admin' : 'tenant_admin';
+    const actorLabel = adminAuth
+      ? `${adminAuth.actorLabel} (${adminAuth.account.role})`
+      : sess!.user.email.toLowerCase();
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const action = String(body.action || '').trim().toLowerCase();
+    if (!ADMIN_MODERATION_ACTIONS.has(action)) {
+      res.status(400).json({ error: 'Aksi moderasi harus approve, reject, atau hide.' });
+      return;
+    }
+    const nextMap: Record<string, CommentAdminStatus> = {
+      approve: 'approved',
+      reject: 'rejected',
+      hide: 'hidden',
+    };
+    const prevStatus = comment.admin_status;
+    const nextStatus = nextMap[action];
+    const ts = nowSec();
+    comment.admin_status = nextStatus;
+    comment.moderated_at = ts;
+    comment.moderated_by = actorLabel;
+    comment.updated_at = ts;
+
+    writeAuditLog({
+      comment_id: comment.id,
+      tenant_id: comment.tenant_id,
+      card_id: comment.card_id,
+      actor_user_id: adminAuth ? adminAuth.user?.id || null : sess ? sess.user.id : null,
+      actor_label: actorLabel,
+      actor_scope: actorScope,
+      action,
+      prev_status: `admin:${prevStatus}`,
+      next_status: `admin:${nextStatus}`,
+    });
+
+    if (adminAuth) {
+      writeAdminAuditLog({
+        actor_admin_key: adminAuth.account.admin_key,
+        actor_label: adminAuth.actorLabel,
+        actor_role: adminAuth.account.role,
+        action: `comment_${action}`,
+        target_type: 'comment',
+        target_id: String(comment.id),
+        reason: `Moderasi komentar ${prevStatus} → ${nextStatus}`,
+        details: { card_id: comment.card_id, tenant_id: comment.tenant_id },
+      });
+    }
+
+    res.json({
+      ok: true,
+      id: comment.id,
+      admin_status: comment.admin_status,
+      moderated_at: comment.moderated_at,
+      moderated_by: comment.moderated_by,
+      actor_scope: actorScope,
+    });
+  });
+
   // SEO & AdSense crawler routes tailored strictly to logs.my.id
   app.get('/robots.txt', (_req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -1361,6 +4896,7 @@ async function createApp() {
   app.get('/sitemap.xml', (_req, res) => {
     const urls = [
       { loc: 'https://logs.my.id/', priority: '1.0', changefreq: 'weekly' },
+      { loc: 'https://logs.my.id/gariswaktu', priority: '0.8', changefreq: 'daily' },
       { loc: 'https://logs.my.id/setup', priority: '0.6', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/tentang', priority: '0.7', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/kontak', priority: '0.6', changefreq: 'monthly' },
@@ -1403,6 +4939,13 @@ async function createApp() {
 
   const server = app.listen(PORT, HOST, () => {
     console.log(`logs.my.id server running on http://${HOST}:${PORT}`);
+    const startupReport = evaluateEnvReadiness(process.env, {
+      isProd: process.env.NODE_ENV === 'production',
+      includeKeyDetails: false,
+    });
+    for (const line of formatReadinessLogLines(startupReport)) {
+      console.log(line);
+    }
   });
 
   const shutdown = async () => {

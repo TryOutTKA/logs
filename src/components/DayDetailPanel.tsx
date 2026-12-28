@@ -30,6 +30,7 @@ interface DayDetailPanelProps {
   lang: UiLang;
   readOnly?: boolean;
   hideTimeline?: boolean;
+  sticky?: boolean;
   daySummary?: PublicDaySummary;
   hideAmounts?: boolean;
   enabledCategories?: DiaryCategory[];
@@ -65,6 +66,7 @@ interface DayDetailPanelProps {
   onDeleteEntry?: (id: number | string) => Promise<void> | void;
   onShareEntry: (entry: DiaryEntry) => void;
   onShareDay: (dateKey: string, dayEntries: DiaryEntry[]) => void;
+  onOpenGarisWaktu?: (dateKey: string) => void;
 }
 
 export function DayDetailPanel({
@@ -74,6 +76,7 @@ export function DayDetailPanel({
   lang,
   readOnly = false,
   hideTimeline = false,
+  sticky = true,
   daySummary,
   hideAmounts = false,
   enabledCategories,
@@ -91,6 +94,7 @@ export function DayDetailPanel({
   onDeleteEntry,
   onShareEntry,
   onShareDay,
+  onOpenGarisWaktu,
 }: DayDetailPanelProps) {
   const activeCategories = enabledCategories?.length
     ? enabledCategories
@@ -105,7 +109,7 @@ export function DayDetailPanel({
   const [entryTime, setEntryTime] = useState(nowTimeHHMM);
   const [amountStr, setAmountStr] = useState('');
   const [note, setNote] = useState('');
-  const [isPublic, setIsPublic] = useState(true);
+  const [isPublic, setIsPublic] = useState(false);
   const [honeypot, setHoneypot] = useState('');
   const [editingId, setEditingId] = useState<number | string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -205,7 +209,7 @@ export function DayDetailPanel({
     setNote('');
     setAmountStr('');
     setEntryTime(nowTimeHHMM());
-    setIsPublic(true);
+    setIsPublic(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -260,7 +264,9 @@ export function DayDetailPanel({
 
   return (
     <aside
-      className="bg-white border border-slate-200 rounded-[14px] overflow-hidden min-w-0 lg:sticky lg:top-[72px]"
+      className={`bg-white border border-slate-200 rounded-[14px] overflow-hidden min-w-0 ${
+        sticky ? 'lg:sticky lg:top-[72px]' : ''
+      }`}
       aria-label={lang === 'en' ? 'Selected date logs' : 'Catatan tanggal terpilih'}
     >
       {/* Date Header */}
@@ -291,14 +297,25 @@ export function DayDetailPanel({
             </p>
           </div>
           {!hideTimeline ? (
-            <button
-              type="button"
-              onClick={() => onShareDay(selectedDate, dayFiltered)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              {lang === 'en' ? 'Share Day' : 'Bagikan Hari'}
-            </button>
+            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+              {!readOnly && onOpenGarisWaktu ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenGarisWaktu(selectedDate)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Ke /gariswaktu
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => onShareDay(selectedDate, dayFiltered)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                {lang === 'en' ? 'Share Day' : 'Bagikan Hari'}
+              </button>
+            </div>
           ) : null}
         </div>
       </div>
@@ -450,7 +467,7 @@ export function DayDetailPanel({
           {/* Quick Log Form (Owner / Demo only) */}
           {!readOnly && onAddEntry ? (
             <form onSubmit={handleSubmit} className="p-4 border-t border-slate-200 bg-slate-50/70">
-              <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
                 <p className="text-xs font-bold text-slate-900">
                   {editingId !== null
                     ? lang === 'en'
@@ -468,7 +485,27 @@ export function DayDetailPanel({
                   >
                     {lang === 'en' ? 'Cancel' : 'Batal'}
                   </button>
-                ) : null}
+                ) : (
+                  <div className="inline-flex items-center gap-1" role="group" aria-label={lang === 'en' ? 'Quick presets' : 'Preset cepat'}>
+                    {(['makan', 'belanja', 'diary'] as DiaryCategory[]).map((presetCat) => {
+                      const activePreset = category === presetCat;
+                      return (
+                        <button
+                          key={presetCat}
+                          type="button"
+                          onClick={() => setCategory(presetCat)}
+                          className={`px-2 py-0.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            activePreset
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          }`}
+                        >
+                          {catLabel(presetCat, lang, customCategories)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Honeypot anti-spam trap */}
@@ -538,11 +575,11 @@ export function DayDetailPanel({
                         : 'Nominal (Nonaktif)'
                       : selectedAmtType === 'income'
                         ? lang === 'en'
-                          ? `Income (${currencySym})`
-                          : `Pemasukan (${currencySym})`
+                          ? `Income (${currencySym}, opt.)`
+                          : `Pemasukan (${currencySym}, ops.)`
                         : lang === 'en'
-                          ? `Amount (${currencySym})`
-                          : `Nominal (${currencySym})`}
+                          ? `Amount (${currencySym}, opt.)`
+                          : `Nominal (${currencySym}, ops.)`}
                   </label>
                   <input
                     id="log-amount"

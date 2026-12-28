@@ -70,6 +70,9 @@ export interface DiaryEntry {
   isSeed?: boolean;
 }
 
+export type AdminRole = 'none' | 'staff' | 'founder';
+export type StaffPermission = 'moderate_comments' | 'suspend_users' | 'view_users_groups';
+
 export interface UserProfile {
   id: number;
   email: string;
@@ -93,6 +96,11 @@ export interface UserProfile {
   default_category: DiaryCategory;
   last_used_category: DiaryCategory | null;
   created_at: number;
+  admin_role?: AdminRole;
+  staff_permissions?: StaffPermission[];
+  allowed_tenant_ids?: number[];
+  suspended?: boolean;
+  is_admin?: boolean;
 }
 
 export interface PublicDaySummary {

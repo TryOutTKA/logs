@@ -38,8 +38,8 @@ export function SiteFooter({
             <BrandLogo variant="dark" size="footer" href="/" onNavigate={onNavigate} />
             <p className="text-[14.5px] leading-[1.65] text-slate-400 max-w-[360px] lg:max-w-[340px] mt-1">
               {isEn
-                ? 'Personal 31-day calendar diary with hour-by-minute timelines and 7 everyday categories. Sign in with Google, spam-protected, and independent public or private controls.'
-                : 'Aplikasi pencatatan harian berbasis kalender 31 hari dengan timeline jam:menit dan 7 kategori aktivitas. Login akun Google, terlindungi anti-spam, serta kendali privasi publik atau privat.'}
+                ? 'Personal 31-day calendar diary with hour-by-minute timelines and 7 core + custom categories. Private by default with no likes, view counts, or clickable public profiles.'
+                : 'Catatan harian kalender 31 hari dengan timeline jam:menit dan 7 kategori inti + kategori kustom. Privat bawaan, tanpa like, view count, atau profil publik yang bisa diklik.'}
             </p>
           </div>
 
@@ -74,6 +74,24 @@ export function SiteFooter({
                   className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
                   {isEn ? 'How to Start' : 'Cara Mulai'}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/gariswaktu"
+                  onClick={handleLink('/gariswaktu')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  Garis Waktu
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/grup"
+                  onClick={handleLink('/grup')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  Grup
                 </a>
               </li>
               <li>
@@ -195,6 +213,15 @@ export function SiteFooter({
                   className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
                 >
                   Disclaimer
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/admin"
+                  onClick={handleLink('/admin')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  {isEn ? 'Admin Panel (2FA)' : 'Panel Admin (2FA)'}
                 </a>
               </li>
             </ul>

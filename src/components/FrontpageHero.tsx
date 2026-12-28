@@ -17,15 +17,118 @@ export interface HeroTheme {
   glassBorder: string;
   btnSecBg: string;
   btnSecHover: string;
+  widescreenSafeZone?: boolean;
 }
 
 export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
+    id: 'solo-creator-plum',
+    name: 'Royal Plum Creator',
+    img: '/images/hero-solo-woman-38c.jpg',
+    altId: 'Wanita kreator berhijab menulis catatan pagi di meja kayu ek dengan pencahayaan alami tenang',
+    altEn: 'Southeast Asian creator in hijab calmly writing morning notes at a light oak desk',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(124,58,237,0.22) 0%, transparent 64%), linear-gradient(155deg, #0d0917 0%, #171026 52%, #1d142c 100%)',
+    accent: '#7c3aed',
+    accentHover: '#6d28d9',
+    accentText: '#ddd6fe',
+    glassBg: 'rgba(22, 15, 38, 0.76)',
+    glassBorder: 'rgba(221, 214, 254, 0.22)',
+    btnSecBg: 'rgba(30, 20, 52, 0.68)',
+    btnSecHover: 'rgba(46, 30, 78, 0.85)',
+  },
+  {
+    id: 'solo-morning',
+    name: 'Royal Plum Morning',
+    img: '/images/hero-solo-woman-morning.jpg',
+    altId: 'Wanita pekerja menulis catatan harian di buku linen pada pagi hari dengan ruang kerja tenang',
+    altEn: 'Southeast Asian creator calmly writing morning notes in a linen notebook at a light oak desk',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(124,58,237,0.22) 0%, transparent 64%), linear-gradient(155deg, #0d0917 0%, #171026 52%, #1d142c 100%)',
+    accent: '#7c3aed',
+    accentHover: '#6d28d9',
+    accentText: '#ddd6fe',
+    glassBg: 'rgba(22, 15, 38, 0.76)',
+    glassBorder: 'rgba(221, 214, 254, 0.22)',
+    btnSecBg: 'rgba(30, 20, 52, 0.68)',
+    btnSecHover: 'rgba(46, 30, 78, 0.85)',
+  },
+  {
+    id: 'solo-man-desk',
+    name: 'Slate Amber Desk',
+    img: '/images/hero-solo-man-desk.jpg',
+    altId: 'Pria pekerja meninjau ringkasan waktu dan pengeluaran harian di meja kerja sore dengan lampu hangat',
+    altEn: 'Southeast Asian man reviewing a calm daily time and expense summary at his desk in late afternoon',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(245,158,11,0.18) 0%, transparent 64%), radial-gradient(48% 58% at 22% 80%, rgba(99,102,241,0.16) 0%, transparent 68%), linear-gradient(155deg, #0b1018 0%, #131a26 52%, #1a1f2e 100%)',
+    accent: '#d97706',
+    accentHover: '#b45309',
+    accentText: '#fde68a',
+    glassBg: 'rgba(17, 24, 39, 0.76)',
+    glassBorder: 'rgba(253, 230, 138, 0.22)',
+    btnSecBg: 'rgba(24, 32, 48, 0.68)',
+    btnSecHover: 'rgba(36, 48, 72, 0.85)',
+  },
+  {
+    id: 'team-standup',
+    name: 'Indigo Team Standup',
+    img: '/images/hero-team-standup.jpg',
+    altId: 'Tiga profesional muda berdiskusi santai saat check-in pagi di meja kayu dengan catatan dan laptop',
+    altEn: 'Three diverse young professionals having a relaxed morning check-in around a communal wooden table',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(99,102,241,0.20) 0%, transparent 64%), radial-gradient(48% 58% at 20% 82%, rgba(148,163,184,0.14) 0%, transparent 68%), linear-gradient(155deg, #0c1020 0%, #161d33 52%, #1f2740 100%)',
+    accent: '#4f46e5',
+    accentHover: '#4338ca',
+    accentText: '#c7d2fe',
+    glassBg: 'rgba(20, 27, 48, 0.76)',
+    glassBorder: 'rgba(199, 210, 254, 0.22)',
+    btnSecBg: 'rgba(26, 35, 60, 0.68)',
+    btnSecHover: 'rgba(38, 50, 84, 0.85)',
+  },
+  {
+    id: 'group-cafe',
+    name: 'Sand Cafe Group',
+    img: '/images/hero-group-cafe.jpg',
+    altId: 'Dua rekan kerja di kafe Jakarta membandingkan catatan aktivitas harian di tablet dengan dua cangkir teh',
+    altEn: 'Two Jakarta coworkers quietly comparing handwritten activity notes on a tablet at a glass-walled cafe',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(167,139,250,0.18) 0%, transparent 64%), radial-gradient(48% 58% at 20% 82%, rgba(214,180,132,0.14) 0%, transparent 68%), linear-gradient(155deg, #12101a 0%, #1b1826 52%, #242030 100%)',
+    accent: '#8b5cf6',
+    accentHover: '#7c3aed',
+    accentText: '#e9d5ff',
+    glassBg: 'rgba(26, 22, 38, 0.76)',
+    glassBorder: 'rgba(233, 213, 255, 0.22)',
+    btnSecBg: 'rgba(34, 29, 48, 0.68)',
+    btnSecHover: 'rgba(48, 41, 68, 0.85)',
+  },
+  {
+    id: 'company-dusk',
+    name: 'Midnight Silver Ops',
+    img: '/images/hero-company-dusk.jpg',
+    altId: 'Kepala operasional di Jakarta meninjau ringkasan shift harian di ruang rapat kaca saat senja',
+    altEn: 'Jakartan operations lead reviewing a concise shift overview on a tablet inside a glass meeting room at dusk',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(139,92,246,0.20) 0%, transparent 64%), radial-gradient(48% 58% at 20% 82%, rgba(148,163,184,0.14) 0%, transparent 68%), linear-gradient(155deg, #0b0d17 0%, #131626 52%, #1b1e33 100%)',
+    accent: '#7c3aed',
+    accentHover: '#6d28d9',
+    accentText: '#e2e8f0',
+    glassBg: 'rgba(17, 20, 36, 0.76)',
+    glassBorder: 'rgba(203, 213, 225, 0.22)',
+    btnSecBg: 'rgba(24, 28, 48, 0.68)',
+    btnSecHover: 'rgba(36, 42, 70, 0.85)',
+  },
+  {
     id: 'emerald',
     name: 'Emerald Editorial',
     img: '/images/hero-emerald-editor.jpg',
-    altId: 'Editor wanita modern mengenakan blazer zamrud sedang menulis catatan harian di studio kaca gelap',
-    altEn: 'Modern woman editor in emerald blazer writing daily logs in a dark glass studio',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Emerald Editorial',
+    altEn: 'logs.my.id workspace preview in Emerald Editorial theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(16,185,129,0.28) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(52,211,153,0.14) 0%, transparent 68%), linear-gradient(155deg, #031511 0%, #05251e 50%, #062f26 100%)',
     accent: '#059669',
@@ -40,8 +143,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'midnight',
     name: 'Midnight Glass',
     img: '/images/hero-midnight-editor.jpg',
-    altId: 'Wanita modern meninjau jurnal kalender harian di laptop dalam studio kaca midnight',
-    altEn: 'Modern woman reviewing daily calendar journal on a laptop inside a midnight glass studio',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Midnight Glass',
+    altEn: 'logs.my.id workspace preview in Midnight Glass theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(37,99,235,0.28) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(56,189,248,0.14) 0%, transparent 68%), linear-gradient(155deg, #060b18 0%, #091326 50%, #0b1528 100%)',
     accent: '#2563eb',
@@ -56,8 +159,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'terracotta',
     name: 'Warm Terracotta',
     img: '/images/hero-terracotta-hijab.jpg',
-    altId: 'Wanita Indonesia berhijab terracotta mencatat aktivitas harian di studio kaca hangat',
-    altEn: 'Indonesian woman wearing terracotta hijab logging daily activities in a warm glass studio',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Warm Terracotta',
+    altEn: 'logs.my.id workspace preview in Warm Terracotta theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(234,88,12,0.26) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(251,146,60,0.14) 0%, transparent 68%), linear-gradient(155deg, #180b07 0%, #29130c 50%, #33180f 100%)',
     accent: '#ea580c',
@@ -72,8 +175,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'violet',
     name: 'Royal Violet',
     img: '/images/hero-violet-editor.jpg',
-    altId: 'Wanita modern berblazer ungu gelap menyusun catatan harian di ruang kaca senja',
-    altEn: 'Modern woman in royal violet blazer organizing daily logs at dusk',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Royal Violet',
+    altEn: 'logs.my.id workspace preview in Royal Violet theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(124,58,237,0.28) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(167,139,250,0.14) 0%, transparent 68%), linear-gradient(155deg, #0c071c 0%, #170e33 50%, #1e1240 100%)',
     accent: '#7c3aed',
@@ -88,8 +191,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'rose',
     name: 'Rose Noir',
     img: '/images/hero-rose-noir-hijab.jpg',
-    altId: 'Wanita elegan berhijab dusty rose memeriksa jadwal dan diary pribadi di studio kaca',
-    altEn: 'Elegant woman in dusty rose hijab checking her personal diary schedule in a glass studio',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Rose Noir',
+    altEn: 'logs.my.id workspace preview in Rose Noir theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(225,29,72,0.25) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(251,113,133,0.13) 0%, transparent 68%), linear-gradient(155deg, #19080f 0%, #2b0f1b 50%, #351322 100%)',
     accent: '#e11d48',
@@ -104,8 +207,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'oceanic',
     name: 'Oceanic Teal',
     img: '/images/hero-oceanic-teal-editor.jpg',
-    altId: 'Wanita profesional berblazer teal mencatat ringkasan harian di kantor kaca malam',
-    altEn: 'Professional woman in teal blazer summarizing her daily logs in an evening glass office',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Oceanic Teal',
+    altEn: 'logs.my.id workspace preview in Oceanic Teal theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(13,148,136,0.28) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(45,212,191,0.13) 0%, transparent 68%), linear-gradient(155deg, #041619 0%, #07262c 50%, #093037 100%)',
     accent: '#0d9488',
@@ -120,8 +223,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'crimson',
     name: 'Crimson Studio',
     img: '/images/hero-crimson-glasses.jpg',
-    altId: 'Wanita berkacamata dengan blazer crimson bekerja mencatat keuangan dan jadwal di meja kayu',
-    altEn: 'Woman wearing glasses and crimson blazer logging finances and tasks at a wooden desk',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Crimson Studio',
+    altEn: 'logs.my.id workspace preview in Crimson Studio theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(190,18,60,0.26) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(251,113,133,0.12) 0%, transparent 68%), linear-gradient(155deg, #17080d 0%, #270e17 50%, #32121e 100%)',
     accent: '#be123c',
@@ -136,8 +239,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'teal-slate',
     name: 'Teal Slate',
     img: '/images/hero-teal-glasses.jpg',
-    altId: 'Wanita berkacamata mengenakan blazer teal menulis catatan harian di meja PC modern',
-    altEn: 'Woman in glasses and teal blazer writing daily notes at a modern workstation',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Teal Slate',
+    altEn: 'logs.my.id workspace preview in Teal Slate theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(14,116,144,0.28) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(56,189,248,0.13) 0%, transparent 68%), linear-gradient(155deg, #06131a 0%, #0b222e 50%, #0f2c3a 100%)',
     accent: '#0891b2',
@@ -152,8 +255,8 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     id: 'amber',
     name: 'Amber Espresso',
     img: '/images/hero-amber-glasses.jpg',
-    altId: 'Wanita berkacamata mengenakan blazer camel menulis jurnal pribadi di bawah lampu kuningan hangat',
-    altEn: 'Woman in glasses and camel blazer journaling under a warm brass desk lamp',
+    altId: 'Ilustrasi ruang kerja logs.my.id tema Amber Espresso',
+    altEn: 'logs.my.id workspace preview in Amber Espresso theme',
     bgGradient:
       'radial-gradient(62% 72% at 76% 30%, rgba(217,119,6,0.25) 0%, transparent 64%), radial-gradient(48% 58% at 18% 82%, rgba(251,191,36,0.13) 0%, transparent 68%), linear-gradient(155deg, #171008 0%, #261a0c 50%, #312110 100%)',
     accent: '#d97706',
@@ -188,99 +291,117 @@ export interface HeroCopy {
 export const LOGS_HERO_COPIES: HeroCopy[] = [
   {
     id: 'default',
-    eyebrowId: 'Catatan Harian Pribadi · Login Akun Google',
-    eyebrowEn: 'Personal Daily Journal · Sign in with Google',
-    headlineLinesId: ['Catatan Harian Rapi yang Selalu Siap Dibuka Kapan Saja.'],
-    headlineLinesEn: ['A Quiet 31-Day Calendar Diary Built for Everyday Life.'],
+    eyebrowId: 'Catatan Harian + Uang · Login Google',
+    eyebrowEn: 'Daily Life + Money Log · Sign in with Google',
+    headlineLinesId: ['Catat hidup dan uangmu', 'dalam satu timeline.'],
+    headlineLinesEn: ['Log your days and money', 'in one timeline.'],
     subheadlineId:
-      'Catat makan, minum, belanja, uang masuk, siklus menstrual, pekerjaan, dan diary dengan jam serta menit akurat. Gratis digunakan, ruang kerja rapi, dan kendali penuh atas privasi kalender maupun timeline Anda.',
+      'Makan, belanja, kerja, dan pemasukan — semua masuk dengan jam yang akurat. Tanpa spreadsheet, tanpa banyak aplikasi, dan privasi tetap di tanganmu.',
     subheadlineEn:
-      'Log meals, drinks, spending, income, menstrual cycles, work notes, and personal reflections with exact hour and minute timestamps. Free to use, clean workspace, with full control over public or private visibility.',
-    primaryCtaId: 'Mulai dengan Google',
-    primaryCtaEn: 'Start with Google',
-    secondaryDemoCtaId: 'Masuk Akun Demo',
-    secondaryDemoCtaEn: 'Try Demo Account',
-    secondaryJumpCtaId: 'Lihat Demo Kalender',
-    secondaryJumpCtaEn: 'Try Calendar Demo',
-    microCopyId:
-      'Tanpa pasang kode atau widget · 7 kategori aktivitas · Kalender publik atau privat',
-    microCopyEn:
-      'No widget or code to install · 7 activity categories · Public or private control',
-  },
-  {
-    id: 'v1-balanced',
-    eyebrowId: 'Catatan Harian Pribadi · Login dengan Google',
-    eyebrowEn: 'Personal Daily Journal · Sign in with Google',
-    headlineLinesId: ['Catat hidupmu setiap hari.', 'Rapi, privat, dan selalu siap dibuka.'],
-    headlineLinesEn: ['Log your life every day.', 'Neat, private, and always ready to open.'],
-    subheadlineId:
-      'Satu tempat untuk mencatat makan, minum, belanja, uang masuk, pekerjaan, diary, hingga siklus menstrual — lengkap dengan jam dan menit. Gratis, tanpa coding, dan kamu yang penuh kendali atas privasinya.',
-    subheadlineEn:
-      'One place to log meals, drinks, spending, income, work, diary, and menstrual cycles — complete with hour and minute timestamps. Free, no coding, and full privacy control in your hands.',
+      'Meals, spending, work, and income — all captured with exact timestamps. No spreadsheets, no app clutter, and privacy stays in your hands.',
     primaryCtaId: 'Mulai dengan Google',
     primaryCtaEn: 'Start with Google',
     secondaryDemoCtaId: 'Coba Akun Demo',
     secondaryDemoCtaEn: 'Try Demo Account',
     secondaryJumpCtaId: 'Lihat Demo Kalender',
     secondaryJumpCtaEn: 'Try Calendar Demo',
-    microCopyId:
-      'Tanpa pasang widget · 7 kategori siap pakai · Kalender & timeline bisa privat atau publik',
-    microCopyEn:
-      'No widget setup · 7 ready-to-use categories · Private or public calendar & timeline',
+    microCopyId: 'Gratis · Tanpa coding · Kalender & timeline bisa privat',
+    microCopyEn: 'Free · No coding · Private calendar & timeline control',
   },
   {
-    id: 'v2-benefit',
-    eyebrowId: 'Kalender Diary 31 Hari · Timeline Jam:Menit',
-    eyebrowEn: '31-Day Calendar Diary · Hour:Minute Timeline',
-    headlineLinesId: ['Semua catatan harianmu.', 'Tersusun rapi menurut tanggal dan waktu.'],
-    headlineLinesEn: ['All your daily logs.', 'Organized neatly by date and time.'],
+    id: 'freelance',
+    eyebrowId: 'Untuk yang kerjanya tidak 9–5',
+    eyebrowEn: 'For non-9-to-5 schedules',
+    headlineLinesId: ['Pemasukan dan hari-harimu', 'tercatat di satu tempat.'],
+    headlineLinesEn: ['Your income and daily flow', 'tracked in one place.'],
     subheadlineId:
-      'Dari sarapan pagi, pengeluaran minimarket, sampai catatan pribadi — semua masuk dengan jam akurat. Ruang kerja bersih, tanpa pop-up, dan privasi sepenuhnya di tanganmu.',
+      'Catat project, meeting, pengeluaran operasional, sampai istirahat — lengkap dengan jam. Cocok untuk yang penghasilannya tidak tetap dan malas buka banyak aplikasi.',
     subheadlineEn:
-      'From morning breakfast and quick errands to personal reflections — every entry comes with exact timestamps. A clean workspace, zero pop-ups, and privacy entirely in your hands.',
-    primaryCtaId: 'Mulai dengan Google →',
-    primaryCtaEn: 'Start with Google →',
+      'Log projects, meetings, work expenses, and breaks — complete with exact timestamps. Built for irregular income without juggling multiple apps.',
+    primaryCtaId: 'Mulai Catat Sekarang',
+    primaryCtaEn: 'Start Logging Now',
     secondaryDemoCtaId: 'Coba Akun Demo',
     secondaryDemoCtaEn: 'Try Demo Account',
     secondaryJumpCtaId: 'Lihat Demo Kalender',
     secondaryJumpCtaEn: 'Try Calendar Demo',
-    microCopyId:
-      'Gratis selamanya · Anti-spam · Nominal & menstrual otomatis disembunyikan di halaman publik',
-    microCopyEn:
-      'Free forever · Anti-spam · Amounts & menstrual logs auto-hidden on public pages',
+    microCopyId: 'Gratis · Tanpa spreadsheet · Arus kas & aktivitas satu timeline',
+    microCopyEn: 'Free · No spreadsheets · Cash flow & activities in one timeline',
   },
   {
-    id: 'v3-warm',
-    eyebrowId: 'Catatan harian yang tenang',
-    eyebrowEn: 'A calmer way to keep daily notes',
-    headlineLinesId: ['Hidupmu terlalu berharga', 'untuk dicatat asal-asalan.'],
-    headlineLinesEn: ['Your days are too meaningful', 'to be jotted down carelessly.'],
+    id: 'ibu-rumah-tangga',
+    eyebrowId: 'Keuangan rumah + rutinitas harian',
+    eyebrowEn: 'Home budget + daily routines',
+    headlineLinesId: ['Semua pengeluaran dan kegiatan rumah', 'tersusun rapi setiap hari.'],
+    headlineLinesEn: ['Every household expense and routine', 'neatly organized each day.'],
     subheadlineId:
-      'Catat apa saja yang terjadi hari ini — makan, belanja, kerja, perasaan, atau siklus tubuh — dengan waktu yang tepat. Satu ruang yang rapi, privat, dan siap kamu buka kapan saja.',
+      'Dari belanja sayur, masak, sampai pengeluaran tak terduga — tercatat dengan waktu yang jelas. Ringan, privat, dan tidak ribet.',
     subheadlineEn:
-      'Capture everything today holds — meals, spending, work, feelings, or body cycles — at the exact moment it happens. One neat, private space ready whenever you open it.',
-    primaryCtaId: 'Mulai Catatan Sekarang (Google)',
-    primaryCtaEn: 'Start Journaling Now (Google)',
-    secondaryDemoCtaId: 'Lihat Demo Interaktif',
-    secondaryDemoCtaEn: 'View Interactive Demo',
-    secondaryJumpCtaId: 'Lihat Demo Interaktif',
-    secondaryJumpCtaEn: 'View Interactive Demo',
-    preferJumpSecondary: true,
+      'From groceries and cooking to unexpected errands — every note comes with clear timestamps. Lightweight, private, and fuss-free.',
+    primaryCtaId: 'Mulai dengan Google',
+    primaryCtaEn: 'Start with Google',
+    secondaryDemoCtaId: 'Coba Akun Demo',
+    secondaryDemoCtaEn: 'Try Demo Account',
+    secondaryJumpCtaId: 'Lihat Demo Kalender',
+    secondaryJumpCtaEn: 'Try Calendar Demo',
+    microCopyId: 'Ringan · Default privat · Tanpa rumus rumit',
+    microCopyEn: 'Lightweight · Private by default · No complex formulas',
   },
   {
-    id: 'v4-punchy',
-    headlineLinesId: ['Catatan harian rapi.', 'Privasi di tanganmu.'],
-    headlineLinesEn: ['Neat daily logs.', 'Privacy in your hands.'],
+    id: 'mahasiswa',
+    eyebrowId: 'Uang saku + aktivitas harian',
+    eyebrowEn: 'Allowance + daily activities',
+    headlineLinesId: ['Jangan biarkan hari dan uangmu', 'lewat tanpa tercatat.'],
+    headlineLinesEn: ['Do not let your days and money', 'slip by unrecorded.'],
     subheadlineId:
-      'Makan, belanja, uang, kerja, diary, dan menstrual — semua dengan jam:menit. Gratis, tanpa coding, dan kamu yang tentukan apa yang boleh dilihat orang lain.',
+      'Catat makan, transport, tugas, dan pengeluaran kecil dalam satu timeline. Sederhana, cepat, dan kamu yang kendalikan privasinya.',
     subheadlineEn:
-      'Meals, spending, money, work, diary, and menstrual cycles — all stamped to the minute. Free, no coding, and you decide what others can see.',
-    primaryCtaId: 'Masuk dengan Google',
-    primaryCtaEn: 'Sign in with Google',
+      'Track meals, commutes, assignments, and small expenses in one timeline. Simple, fast, and you control what stays private.',
+    primaryCtaId: 'Coba Gratis Sekarang',
+    primaryCtaEn: 'Try Free Now',
+    secondaryDemoCtaId: 'Coba Akun Demo',
+    secondaryDemoCtaEn: 'Try Demo Account',
+    secondaryJumpCtaId: 'Lihat Demo Kalender',
+    secondaryJumpCtaEn: 'Try Calendar Demo',
+    microCopyId: 'Cepat dicatat · Gratis · Privasi di tanganmu',
+    microCopyEn: 'Quick entry · Free · Privacy in your hands',
+  },
+  {
+    id: 'mobile-short',
+    eyebrowId: 'Timeline Harian + Uang',
+    eyebrowEn: 'Daily + Money Timeline',
+    headlineLinesId: ['Catat hari & uangmu.', 'Cepat, rapi, privat.'],
+    headlineLinesEn: ['Log days & money.', 'Fast, neat, private.'],
+    subheadlineId:
+      'Makan, belanja, kerja, dan pemasukan tercatat dengan jam akurat. Satu aplikasi ringan tanpa ribet.',
+    subheadlineEn:
+      'Meals, spending, work, and income logged to the minute. One lightweight app, zero clutter.',
+    primaryCtaId: 'Mulai Gratis',
+    primaryCtaEn: 'Start Free',
     secondaryDemoCtaId: 'Coba Demo',
     secondaryDemoCtaEn: 'Try Demo',
-    secondaryJumpCtaId: 'Coba Demo',
-    secondaryJumpCtaEn: 'Try Demo',
+    secondaryJumpCtaId: 'Lihat Demo',
+    secondaryJumpCtaEn: 'View Demo',
+    microCopyId: 'Gratis · Default privat',
+    microCopyEn: 'Free · Private by default',
+  },
+  {
+    id: 'emotional',
+    eyebrowId: 'Satu tempat untuk perjalanan harianmu',
+    eyebrowEn: 'A calm home for your everyday story',
+    headlineLinesId: ['Setiap hari dan rupiahmu', 'layak diingat dengan tenang.'],
+    headlineLinesEn: ['Every day and every coin', 'deserves to be remembered calmly.'],
+    subheadlineId:
+      'Bukan sekadar daftar pengeluaran — ini jejak kecil tentang apa yang kamu lalui, kamu perjuangkan, dan kamu syukuri setiap hari. Rapi, hangat, dan selalu privat.',
+    subheadlineEn:
+      'More than a spending ledger — it is a quiet record of what you worked through, built, and appreciated each day. Organized, warm, and always private.',
+    primaryCtaId: 'Mulai Ceritamu Hari Ini',
+    primaryCtaEn: 'Start Your Story Today',
+    secondaryDemoCtaId: 'Coba Akun Demo',
+    secondaryDemoCtaEn: 'Try Demo Account',
+    secondaryJumpCtaId: 'Lihat Demo Kalender',
+    secondaryJumpCtaEn: 'Try Calendar Demo',
+    microCopyId: 'Tanpa tekanan · Default privat · Siap dibuka kapan saja',
+    microCopyEn: 'No pressure · Private by default · Ready whenever you open it',
   },
 ];
 
@@ -310,9 +431,21 @@ export function FrontpageHero({
   onJumpToDemo,
 }: FrontpageHeroProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const [copyIdx, setCopyIdx] = useState(() =>
-    Math.floor(Math.random() * LOGS_HERO_COPIES.length)
-  );
+  const [copyIdx, setCopyIdx] = useState(() => {
+    const count = LOGS_HERO_COPIES.length;
+    if (count <= 1) return 0;
+    try {
+      const prevRaw = sessionStorage.getItem('logs_last_hero_copy');
+      const prev = prevRaw !== null ? Number.parseInt(prevRaw, 10) : NaN;
+      const next = Number.isInteger(prev) && prev >= 0 && prev < count
+        ? (prev + 1 + Math.floor(Math.random() * (count - 1))) % count
+        : Math.floor(Math.random() * count);
+      sessionStorage.setItem('logs_last_hero_copy', String(next));
+      return next;
+    } catch {
+      return Math.floor(Math.random() * count);
+    }
+  });
   const copy = LOGS_HERO_COPIES[copyIdx] ?? LOGS_HERO_COPIES[0];
   const eyebrow = lang === 'en' ? copy.eyebrowEn : copy.eyebrowId;
   const headlineLines = lang === 'en' ? copy.headlineLinesEn : copy.headlineLinesId;
@@ -339,9 +472,41 @@ export function FrontpageHero({
       style={{ background: theme.bgGradient }}
       aria-label="logs.my.id"
     >
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-8 lg:min-h-[calc(100vh-80px)] flex flex-col justify-between gap-8">
+      {theme.widescreenSafeZone && !imgFailed ? (
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+          <img
+            src={theme.img}
+            alt=""
+            referrerPolicy="no-referrer"
+            loading="eager"
+            onError={() => setImgFailed(true)}
+            className="h-full w-full object-cover object-[70%_25%] lg:object-right"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(90deg, rgba(15,10,28,0.78) 0%, rgba(15,10,28,0.35) 55%, rgba(15,10,28,0.05) 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-0 lg:hidden"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(15,10,28,0.45) 0%, rgba(15,10,28,0.74) 100%)',
+            }}
+          />
+        </div>
+      ) : null}
+      <div className="relative z-10 max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-8 lg:min-h-[calc(100vh-80px)] flex flex-col justify-between gap-8">
         {/* Main 2-Column Editorial Hero Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.88fr)] gap-10 lg:gap-14 items-center my-auto">
+        <div
+          className={`grid grid-cols-1 gap-10 lg:gap-14 items-center my-auto ${
+            theme.widescreenSafeZone
+              ? 'lg:grid-cols-[minmax(0,1.02fr)_minmax(340px,0.98fr)]'
+              : 'lg:grid-cols-[minmax(0,1.08fr)_minmax(340px,0.88fr)]'
+          }`}
+        >
           {/* Left Copy Column */}
           <div className="max-w-[600px]">
             {eyebrow && (
@@ -433,51 +598,54 @@ export function FrontpageHero({
               )}
             </div>
 
-            {microCopy && (
-              <p className="mt-5 text-xs sm:text-[13px] text-slate-300/85">
-                {microCopy}
-              </p>
-            )}
+            <p className="mt-5 text-xs sm:text-[13px] text-slate-200/90 leading-relaxed">
+              {lang === 'en'
+                ? 'Private by default · No likes, view counts, or clickable public profiles.'
+                : 'Privat secara default · Tanpa like, view count, atau profil publik yang bisa diklik.'}
+            </p>
           </div>
 
-          {/* Right Portrait + Floating Glass Cards (mirroring komen.web.id) */}
-          <div className="relative mx-auto w-full max-w-[400px] lg:max-w-[440px]">
-            <div className="relative aspect-[3/4] w-full rounded-[22px] overflow-hidden border border-white/15 shadow-2xl bg-slate-900">
-              {!imgFailed ? (
-                <img
-                  src={theme.img}
-                  alt={lang === 'en' ? theme.altEn : theme.altId}
-                  referrerPolicy="no-referrer"
-                  loading="eager"
-                  onError={() => setImgFailed(true)}
-                  className="h-full w-full object-cover object-top"
-                />
-              ) : (
+          {/* Right Portrait + Floating Glass Cards (omitted on widescreen safe-zone backdrop so subject stays clear) */}
+          {theme.widescreenSafeZone ? (
+            <div className="hidden lg:block min-h-[420px]" aria-hidden="true" />
+          ) : (
+            <div className="relative mx-auto w-full max-w-[400px] lg:max-w-[440px]">
+              <div className="relative aspect-[3/4] w-full rounded-[22px] overflow-hidden border border-white/15 shadow-2xl bg-slate-900">
+                {!imgFailed ? (
+                  <img
+                    src={theme.img}
+                    alt={lang === 'en' ? theme.altEn : theme.altId}
+                    referrerPolicy="no-referrer"
+                    loading="eager"
+                    onError={() => setImgFailed(true)}
+                    className="h-full w-full object-cover object-top"
+                  />
+                ) : (
+                  <div
+                    className="h-full w-full flex items-end p-6"
+                    style={{ background: theme.bgGradient }}
+                  >
+                    <p className="text-sm font-semibold text-white/80">logs.my.id</p>
+                  </div>
+                )}
                 <div
-                  className="h-full w-full flex items-end p-6"
-                  style={{ background: theme.bgGradient }}
-                >
-                  <p className="text-sm font-semibold text-white/80">logs.my.id</p>
-                </div>
-              )}
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent"
-              />
-            </div>
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent"
+                />
+              </div>
 
             {/* Top Floating Glass Card */}
             <div
               className="absolute top-5 -left-3 sm:-left-6 rounded-2xl px-4 py-3 backdrop-blur-md shadow-xl border"
               style={{ backgroundColor: theme.glassBg, borderColor: theme.glassBorder }}
             >
-              <div className="text-[15px] font-bold text-white tabular-nums">
-                {lang === 'en' ? '7 Categories · 31 Days' : '7 Kategori · 31 Hari'}
+              <div className="text-[14.5px] font-bold text-white tabular-nums">
+                {lang === 'en' ? '7 Core + Custom Categories · 31 Days' : '7 Kategori Inti + Kustom · 31 Hari'}
               </div>
               <div className="text-[11.5px] text-slate-200/85 mt-0.5">
                 {lang === 'en'
-                  ? 'Meals, spending, work & diary'
-                  : 'Makan, belanja, kerja & diary'}
+                  ? 'Meals, spending, work & diary (18+ options)'
+                  : 'Makan, belanja, kerja & diary (hingga 18+ opsi)'}
               </div>
             </div>
 
@@ -497,13 +665,14 @@ export function FrontpageHero({
                   ? '“Morning oats, iced coffee less sugar. Wrapped up the weekly recap before noon.”'
                   : '“Sarapan nasi uduk & kopi susu less sugar. Rekap mingguan selesai sebelum siang.”'}
               </p>
-              <div className="text-[11px] text-slate-300/85 mt-1.5">
-                {lang === 'en'
-                  ? 'Private by default · Optional public link'
-                  : 'Privat bawaan · Tautan publik opsional'}
+                <div className="text-[11px] text-slate-300/85 mt-1.5">
+                  {lang === 'en'
+                    ? 'Private by default · Optional public link'
+                    : 'Privat bawaan · Tautan publik opsional'}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Bottom Bar (scroll cue + rotating theme switcher) */}
