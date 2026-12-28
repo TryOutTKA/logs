@@ -58,6 +58,8 @@ import { MoneyInsightsMini } from './components/MoneyInsightsMini';
 import { SearchModal } from './components/SearchModal';
 import { SummaryStrip } from './components/SummaryStrip';
 import { TRUST_SLUGS, TrustPageView, type TrustSlug } from './components/TrustPageView';
+import { GuideFaqPage, type GuideSlug } from './components/GuideFaqPage';
+import { resolveRouteSeo, SITE_ORIGIN } from './seo/routeSeo';
 import { dedupeEntries, getPrevMonthYear } from './utils/moneyInsights';
 import type { TenantSummary, TimelineScope } from './utils/gariswaktu';
 
@@ -73,6 +75,7 @@ type RouteState =
   | { view: 'setup' }
   | { view: 'gariswaktu'; scope: TimelineScope; tenantSlug: string }
   | { view: 'tenant'; slug: string | null }
+  | { view: 'guide'; slug: GuideSlug }
   | { view: 'trust'; slug: TrustSlug }
   | { view: 'public'; username: string };
 
@@ -80,6 +83,9 @@ function parseRoute(pathname: string, search = ''): RouteState {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/admin' || clean.startsWith('/admin/')) return { view: 'admin' };
   if (clean.startsWith('/setup')) return { view: 'setup' };
+  if (clean === '/panduan' || clean === '/faq') {
+    return { view: 'guide', slug: clean.slice(1) as GuideSlug };
+  }
   if (clean === '/jejak-harian' || clean === '/gariswaktu') {
     const qs = new URLSearchParams(search);
     const rawScope = qs.get('scope');
@@ -372,18 +378,10 @@ export default function App() {
     };
   }, [demoMenuOpen]);
 
-  // Sync <html lang> and page title with route & language
+  // Sync <html lang>, title, canonical, OpenGraph, Twitter, robots, and JSON-LD per route
   useEffect(() => {
     document.documentElement.lang = lang;
-    const isEn = lang === 'en';
-    const titles: Record<TrustSlug, string> = {
-      tentang: isEn ? 'About logs.my.id — Daily Calendar Diary' : 'Tentang logs.my.id — Catatan Harian & Diary Kalender',
-      kontak: isEn ? 'Contact — logs.my.id' : 'Kontak Resmi — logs.my.id',
-      privasi: isEn ? 'Privacy Policy — logs.my.id' : 'Kebijakan Privasi — logs.my.id',
-      ketentuan: isEn ? 'Terms of Service — logs.my.id' : 'Syarat & Ketentuan — logs.my.id',
-      disclaimer: isEn ? 'Disclaimer — logs.my.id' : 'Disclaimer — logs.my.id',
-    };
-    const currentCleanPath = window.location.pathname.replace(/\/+$/, '');
+    const currentCleanPath = window.location.pathname.replace(/\/+$/, '') || '/';
     if (currentCleanPath === '/jejak-harian') {
       window.history.replaceState({}, '', '/gariswaktu');
     } else if (currentCleanPath === '/tenant') {
@@ -395,25 +393,51 @@ export default function App() {
         `/grup/${currentCleanPath.slice('/tenant/'.length)}${window.location.search}`,
       );
     }
-    if (route.view === 'trust') {
-      document.title = titles[route.slug];
-    } else if (route.view === 'admin') {
-      document.title = 'Panel Admin — logs.my.id';
-    } else if (route.view === 'setup') {
-      document.title = isEn ? 'Setup D1 — logs.my.id' : 'Panduan Setup D1 — logs.my.id';
-    } else if (route.view === 'gariswaktu') {
-      document.title = 'Garis Waktu — logs.my.id';
-    } else if (route.view === 'tenant') {
-      document.title = route.slug
-        ? `Grup ${route.slug} — logs.my.id`
-        : 'Grup Saya — logs.my.id';
-    } else if (route.view === 'public') {
-      document.title = `@${route.username} — logs.my.id`;
-    } else {
-      document.title = isEn
-        ? 'logs.my.id — Daily Journal & 31-Day Calendar Diary'
-        : 'logs.my.id — Catatan Harian & Diary Kalender 31 Hari';
+
+    const seo = resolveRouteSeo(window.location.pathname, lang);
+    const canonicalUrl = `${SITE_ORIGIN}${seo.canonicalPath === '/' ? '/' : seo.canonicalPath}`;
+    document.title = seo.title;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+
+    upsertMeta('name', 'description', seo.description);
+    upsertMeta('name', 'robots', seo.robots);
+    upsertMeta('property', 'og:type', seo.ogType);
+    upsertMeta('property', 'og:url', canonicalUrl);
+    upsertMeta('property', 'og:title', seo.title);
+    upsertMeta('property', 'og:description', seo.description);
+    upsertMeta('property', 'og:image', seo.ogImage);
+    upsertMeta('name', 'twitter:card', 'summary_large_image');
+    upsertMeta('name', 'twitter:title', seo.title);
+    upsertMeta('name', 'twitter:description', seo.description);
+    upsertMeta('name', 'twitter:image', seo.ogImage);
+
+    let canonicalLink = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.rel = 'canonical';
+      document.head.appendChild(canonicalLink);
     }
+    canonicalLink.href = canonicalUrl;
+
+    document.head
+      .querySelectorAll('script[type="application/ld+json"]')
+      .forEach((node) => node.remove());
+    seo.jsonLd.forEach((schema, idx) => {
+      const script = document.createElement('script');
+      script.type = 'application/ld+json';
+      script.setAttribute('data-seo-jsonld', String(idx));
+      script.textContent = JSON.stringify(schema);
+      document.head.appendChild(script);
+    });
   }, [lang, route]);
 
   // Load user's active tenants for sharing modal & sync per-user 60s onboarding state
@@ -1226,6 +1250,8 @@ export default function App() {
             onNavigate={navigate}
             onBack={() => navigate('/')}
           />
+        ) : route.view === 'guide' ? (
+          <GuideFaqPage slug={route.slug} lang={lang} onNavigate={navigate} />
         ) : route.view === 'trust' ? (
           <TrustPageView slug={route.slug} lang={lang} onNavigate={navigate} />
         ) : route.view === 'public' ? (

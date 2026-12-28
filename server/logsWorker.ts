@@ -1,4 +1,11 @@
-export const LOGS_WORKER_VERSION = '2026.12.27-logs-v7';
+import {
+  CORE_FAQ_ITEMS_ID,
+  DEFAULT_OG_IMAGE,
+  SITE_NAME,
+  SITE_ORIGIN,
+} from '../src/seo/routeSeo.ts';
+
+export const LOGS_WORKER_VERSION = '2026.12.28-logs-v8';
 export const LOGS_DB_NAME = 'logsmyid-db';
 export const LOGS_DB_ID = '3d154727-2bfe-4f7a-b653-f0dd236d3dce';
 
@@ -363,6 +370,8 @@ const RESERVED_USERNAMES = new Set([
   "privasi",
   "ketentuan",
   "disclaimer",
+  "faq",
+  "panduan",
   "gariswaktu",
   "jejak-harian",
   "group",
@@ -383,7 +392,7 @@ const RESERVED_TENANT_SLUGS = new Set([
   "admin", "api", "app", "auth", "create", "gariswaktu", "group", "groups", "grup", "grups", "jejak-harian",
   "login", "logout", "new", "privacy", "privasi", "public", "root",
   "settings", "setup", "support", "tenant", "tenants", "tentang",
-  "kontak", "ketentuan", "disclaimer", "sitemap", "robots",
+  "kontak", "ketentuan", "disclaimer", "faq", "panduan", "sitemap", "robots",
 ]);
 
 function mapGroupTypeToKind(groupType) {
@@ -460,6 +469,7 @@ function json(data, status = 200, extraHeaders = {}) {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
       ...extraHeaders,
     },
   });
@@ -979,12 +989,15 @@ async function verifyGoogleIdToken(env, idToken) {
   if (!issOk || !audOk || !verified || !expOk || !payload.sub || !payload.email) {
     return null;
   }
-  const rawPic = String(payload.picture || "");
-  const safeAvatar = /^https:\\/\\//.test(rawPic) ? rawPic.slice(0, 300) : "";
+  const safeAvatar = sanitizeSafeAvatarUrl(payload.picture);
+  const safeName = stripUnsafeControlChars(
+    String(payload.name || payload.email.split("@")[0]),
+    false
+  ).replace(/[<>]/g, "").slice(0, 60);
   return {
     sub: String(payload.sub),
     email: String(payload.email).toLowerCase(),
-    name: String(payload.name || payload.email.split("@")[0]).slice(0, 60),
+    name: safeName || "Pengguna",
     picture: safeAvatar,
   };
 }
@@ -1016,11 +1029,169 @@ function isValidTimeStr(s) {
   return /^([01]\\d|2[0-3]):[0-5]\\d$/.test(s);
 }
 
-function hasSpamLinks(text) {
-  const lower = String(text || "").toLowerCase();
-  if (/javascript:|data:|vbscript:/i.test(lower)) return true;
-  const urls = lower.match(/https?:\\/\\/[^\\s]+/g) || [];
-  return urls.length > 2;
+const UNSAFE_CTRL_INLINE_RE = /[\\x00-\\x1f\\x7f]/g;
+const UNSAFE_CTRL_MULTILINE_RE = /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/g;
+const HTML_ENTITY_NAMED_MAP = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  colon: ":",
+  tab: "\\t",
+  newline: "\\n",
+};
+const ACTIVE_HTML_TAG_RE = /<\\/?\\s*(?:script|iframe|frame|frameset|object|embed|svg|math|style|link|meta|base|form|input|textarea|button|select|option|img|a|video|audio|source|track|body|html|head|applet|marquee|details|dialog|template|noscript|portal)\\b/i;
+const GENERIC_HTML_TAG_RE = /<\\/?[a-z][a-z0-9:-]*(?:\\s+[^>]*)?>/i;
+const EVENT_HANDLER_ATTR_RE = /(?:^|[\\s"'/\\x60<>])on(?:abort|afterprint|animation\\w*|before\\w*|blur|canplay\\w*|change|click|contextmenu|copy|cut|dblclick|drag\\w*|drop|durationchange|ended|error|focus\\w*|formdata|hashchange|input|invalid|key\\w*|load\\w*|message|mouse\\w*|offline|online|page\\w*|paste|pause|play\\w*|pointer\\w*|popstate|progress|ratechange|reset|resize|scroll|search|seek\\w*|select|show|stalled|storage|submit|suspend|timeupdate|toggle|touch\\w*|transition\\w*|unload|volumechange|waiting|wheel)\\s*=/i;
+const DANGEROUS_SCHEME_RE = /(?:javascript|vbscript|file)\\s*:/i;
+const DANGEROUS_DATA_URI_RE = /data\\s*:\\s*(?:text\\/html|application\\/|image\\/svg\\+xml|text\\/javascript|application\\/x-javascript)/i;
+const ANY_DATA_URI_RE = /(?:^|[\\s"'=(])data\\s*:[a-z0-9/+.-]+/i;
+const BLOB_URI_RE = /(?:^|[\\s"'=(])blob\\s*:/i;
+const DOM_XSS_SINK_RE = /\\b(?:document\\.(?:cookie|domain|write|writeln)|window\\.location\\s*=|eval\\s*\\(|new\\s+Function\\s*\\(|setTimeout\\s*\\(\\s*['"\\x60]|setInterval\\s*\\(\\s*['"\\x60]|(?:innerHTML|outerHTML)\\s*=|insertAdjacentHTML\\s*\\()/i;
+const CSS_EXPR_RE = /expression\\s*\\(|-moz-binding\\s*:/i;
+
+function stripUnsafeControlChars(raw, allowNewlines = false) {
+  const s = String(raw ?? "").normalize("NFC");
+  if (!allowNewlines) {
+    return s.replace(UNSAFE_CTRL_INLINE_RE, " ").replace(/[ \\t]+/g, " ").trim();
+  }
+  return s
+    .replace(/\\r\\n/g, "\\n")
+    .replace(/\\r/g, "\\n")
+    .replace(UNSAFE_CTRL_MULTILINE_RE, "")
+    .replace(/\\n{4,}/g, "\\n\\n\\n")
+    .trim();
+}
+
+function decodeHtmlEntitiesForInspection(raw) {
+  return String(raw || "").replace(/&(#x?[0-9a-f]+|[a-z]+);?/gi, (match, body) => {
+    const lower = String(body).toLowerCase();
+    if (lower.startsWith("#x")) {
+      const cp = Number.parseInt(lower.slice(2), 16);
+      if (Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff) return String.fromCodePoint(cp);
+      return match;
+    }
+    if (lower.startsWith("#")) {
+      const cp = Number.parseInt(lower.slice(1), 10);
+      if (Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff) return String.fromCodePoint(cp);
+      return match;
+    }
+    return HTML_ENTITY_NAMED_MAP[lower] || match;
+  });
+}
+
+function detectDangerousHtmlOrJs(rawText, options = {}) {
+  const base = String(rawText ?? "");
+  const decoded = decodeHtmlEntitiesForInspection(base);
+  const compactSchemes = decoded.replace(/[\\x00-\\x20]/g, "");
+
+  if (options.strictNoAngleBrackets && (/[<>]/.test(base) || /[<>]/.test(decoded))) {
+    return { safe: false, reason: "Mengandung karakter tag HTML (< atau >) yang tidak diizinkan." };
+  }
+  if (
+    DANGEROUS_SCHEME_RE.test(decoded) ||
+    DANGEROUS_SCHEME_RE.test(compactSchemes) ||
+    DANGEROUS_DATA_URI_RE.test(decoded) ||
+    DANGEROUS_DATA_URI_RE.test(compactSchemes) ||
+    BLOB_URI_RE.test(decoded) ||
+    (options.blockAllDataUris && ANY_DATA_URI_RE.test(decoded))
+  ) {
+    return { safe: false, reason: "Skema tautan tidak diizinkan (javascript:, data:, vbscript:, file:, atau blob:)." };
+  }
+  if (
+    ACTIVE_HTML_TAG_RE.test(base) ||
+    ACTIVE_HTML_TAG_RE.test(decoded) ||
+    GENERIC_HTML_TAG_RE.test(base) ||
+    GENERIC_HTML_TAG_RE.test(decoded)
+  ) {
+    return { safe: false, reason: "Tag HTML aktif (<script>, <img>, <a>, <svg>, atau tag HTML lain) tidak diizinkan." };
+  }
+  if (EVENT_HANDLER_ATTR_RE.test(base) || EVENT_HANDLER_ATTR_RE.test(decoded)) {
+    return { safe: false, reason: "Atribut event handler skrip (seperti onerror=/onload=/onclick=) tidak diizinkan." };
+  }
+  if (DOM_XSS_SINK_RE.test(decoded) || CSS_EXPR_RE.test(decoded)) {
+    return { safe: false, reason: "Pola injeksi skrip browser tidak diizinkan." };
+  }
+  return { safe: true };
+}
+
+function validateEntryUrls(rawText, maxUrls = 2) {
+  const decoded = decodeHtmlEntitiesForInspection(rawText);
+  const compact = decoded.replace(/[\\x00-\\x20]/g, "");
+  if (
+    DANGEROUS_SCHEME_RE.test(decoded) ||
+    DANGEROUS_SCHEME_RE.test(compact) ||
+    ANY_DATA_URI_RE.test(decoded) ||
+    ANY_DATA_URI_RE.test(compact) ||
+    BLOB_URI_RE.test(decoded)
+  ) {
+    return { ok: false, reason: "Skema tautan tidak aman (javascript/data/vbscript/file/blob) tidak diizinkan." };
+  }
+  const matches = rawText.match(/https?:\\/\\/[^\\s"'<>\\x60]+/gi) || [];
+  if (matches.length > maxUrls) {
+    return {
+      ok: false,
+      reason: maxUrls === 0 ? "Tautan URL tidak diizinkan pada kolom ini." : "Maksimal " + maxUrls + " tautan http/https aman per catatan.",
+    };
+  }
+  for (const rawUrl of matches) {
+    const cleaned = rawUrl.replace(/[),.;!?]+$/, "");
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return { ok: false, reason: "Hanya tautan http:// atau https:// yang diizinkan." };
+      }
+      if (parsed.username || parsed.password) {
+        return { ok: false, reason: "Tautan tidak boleh mengandung kredensial user:password." };
+      }
+    } catch (_e) {
+      return { ok: false, reason: "Format URL pada catatan tidak valid." };
+    }
+  }
+  return { ok: true, urlCount: matches.length };
+}
+
+function validateEntryNoteInput(rawNote, maxLen = 500) {
+  const text = stripUnsafeControlChars(rawNote, true);
+  if (text.length < 1 || text.length > maxLen) {
+    return { ok: false, reason: "Catatan wajib diisi (maks " + maxLen + " karakter)." };
+  }
+  const danger = detectDangerousHtmlOrJs(text, { strictNoAngleBrackets: false, blockAllDataUris: true });
+  if (!danger.safe) {
+    return { ok: false, reason: "Catatan: " + danger.reason };
+  }
+  const urlCheck = validateEntryUrls(text, 2);
+  if (!urlCheck.ok) return urlCheck;
+  return { ok: true, text };
+}
+
+function validateProfileTextField(raw, fieldLabel, maxLen, options = {}) {
+  const text = stripUnsafeControlChars(raw, false).slice(0, maxLen);
+  if (!text) {
+    return options.allowEmpty !== false
+      ? { ok: true, text: "" }
+      : { ok: false, reason: fieldLabel + " tidak boleh kosong." };
+  }
+  const danger = detectDangerousHtmlOrJs(text, { strictNoAngleBrackets: true, blockAllDataUris: true });
+  if (!danger.safe) return { ok: false, reason: fieldLabel + ": " + danger.reason };
+  const urlCheck = validateEntryUrls(text, options.maxUrls ?? 0);
+  if (!urlCheck.ok) return { ok: false, reason: fieldLabel + ": " + urlCheck.reason };
+  return { ok: true, text };
+}
+
+function sanitizeSafeAvatarUrl(raw) {
+  const s = stripUnsafeControlChars(raw, false);
+  if (!s || s.length > 300 || /[<>"'\\s\\x60]/.test(s)) return "";
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== "https:") return "";
+    if (parsed.username || parsed.password) return "";
+    if (/\\.svg(?:$|\\?)/i.test(parsed.pathname)) return "";
+    return parsed.toString().slice(0, 300);
+  } catch (_e) {
+    return "";
+  }
 }
 
 function emailToAlias(email) {
@@ -1088,8 +1259,10 @@ function sanitizeCustomCategories(input) {
   for (const item of list) {
     if (!item || typeof item !== "object") continue;
     const id = String(item.id || "").trim().toLowerCase();
-    const label = String(item.label || "").trim().slice(0, 32);
+    const label = stripUnsafeControlChars(item.label || "", false).replace(/[<>]/g, "").slice(0, 32);
     if (!/^custom_[a-z0-9_]{1,40}$/.test(id) || !label || seen.has(id)) continue;
+    const labelDanger = detectDangerousHtmlOrJs(label, { strictNoAngleBrackets: true, blockAllDataUris: true });
+    if (!labelDanger.safe) continue;
     const color = ALLOWED_CUSTOM_COLORS.has(item.color) ? item.color : "emerald";
     const amount_type = ALLOWED_AMOUNT_TYPES.has(item.amount_type) ? item.amount_type : "expense";
     seen.add(id);
@@ -1240,12 +1413,14 @@ function formatCoarseDateLabel(dateKey) {
 }
 
 function gwCheckSafeText(rawText, maxLen, allowNewlines = false) {
-  const base = String(rawText ?? "");
+  const base = stripUnsafeControlChars(rawText, allowNewlines);
   const cleaned = allowNewlines
-    ? base.replace(/\\r\\n/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").replace(/[ \\t]+/g, " ").trim()
+    ? base.replace(/\\n{3,}/g, "\\n\\n").replace(/[ \\t]+/g, " ").trim()
     : base.replace(/\\s+/g, " ").trim();
   if (!cleaned) return { ok: false, reason: "Teks tidak boleh kosong." };
   if (cleaned.length > maxLen) return { ok: false, reason: "Melebihi batas " + maxLen + " karakter." };
+  const danger = detectDangerousHtmlOrJs(cleaned, { strictNoAngleBrackets: true, blockAllDataUris: true });
+  if (!danger.safe) return { ok: false, reason: danger.reason };
   if (GW_EMAIL_RE.test(cleaned)) return { ok: false, reason: "Mengandung alamat email." };
   if (GW_LINK_RE.test(cleaned)) return { ok: false, reason: "Mengandung tautan, domain, atau penyebutan akun." };
   if (/\\d{7,}/.test(cleaned.replace(/[\\s\\-./()+]/g, ""))) {
@@ -1465,7 +1640,7 @@ function mapUserRow(row, env = null) {
     alias_phone_public: Boolean(Number(row.alias_phone_public)),
     display_name: String(row.display_name || ""),
     bio: String(row.bio || ""),
-    avatar_url: String(row.avatar_url || ""),
+    avatar_url: sanitizeSafeAvatarUrl(row.avatar_url),
     lang: row.lang === "en" ? "en" : "id",
     currency_code: sanitizeCurrencyCode(row.currency_code),
     calendar_public: Boolean(Number(row.calendar_public)),
@@ -1499,8 +1674,8 @@ function mapEntryRow(row, hideAmount = false) {
 }
 
 function csvSafeCell(val) {
-  let s = String(val ?? "");
-  if (/^[=+\\-@\\t\\r]/.test(s)) s = "'" + s;
+  let s = String(val ?? "").replace(/\\0/g, "");
+  if (/^[\\s\\x00-\\x1f]*[=+\\-@\\t\\r\\n]/.test(s)) s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
 }
 
@@ -1704,12 +1879,27 @@ export default {
         ? defaultCategoryCandidate
         : (enabledCats[0] || "diary");
 
-      const displayName = typeof body.display_name === "string"
-        ? body.display_name.trim().slice(0, 60)
-        : sess.user.display_name;
-      const bio = typeof body.bio === "string"
-        ? body.bio.trim().slice(0, 180)
-        : sess.user.bio;
+      let displayName = sess.user.display_name;
+      if (typeof body.display_name === "string") {
+        const checkName = validateProfileTextField(body.display_name, "Nama tampilan", 60, { maxUrls: 0, allowEmpty: true });
+        if (!checkName.ok) return json({ error: checkName.reason }, 400);
+        displayName = checkName.text;
+      }
+      let bio = sess.user.bio;
+      if (typeof body.bio === "string") {
+        const checkBio = validateProfileTextField(body.bio, "Bio", 180, { maxUrls: 1, allowEmpty: true });
+        if (!checkBio.ok) return json({ error: checkBio.reason }, 400);
+        bio = checkBio.text;
+      }
+      let nextAvatarUrl = sess.user.avatar_url;
+      if (body.avatar_url !== undefined) {
+        if (typeof body.avatar_url !== "string") return json({ error: "Format avatar URL tidak valid." }, 400);
+        const trimmedAv = body.avatar_url.trim();
+        if (trimmedAv && !sanitizeSafeAvatarUrl(trimmedAv)) {
+          return json({ error: "Avatar URL harus berupa tautan https:// yang aman (non-SVG)." }, 400);
+        }
+        nextAvatarUrl = trimmedAv ? sanitizeSafeAvatarUrl(trimmedAv) : "";
+      }
       const lang = body.lang === "en" ? "en" : body.lang === "id" ? "id" : sess.user.lang;
       const currencyCode = typeof body.currency_code === "string"
         ? sanitizeCurrencyCode(body.currency_code)
@@ -1731,7 +1921,7 @@ export default {
       await env.DB.prepare(
         \`UPDATE users
          SET username = ?, phone = ?, alias_email_public = ?, alias_phone_public = ?,
-             display_name = ?, bio = ?, lang = ?, currency_code = ?,
+             display_name = ?, bio = ?, avatar_url = ?, lang = ?, currency_code = ?,
              calendar_public = ?, timeline_public = ?, hide_amounts_public = ?,
              hide_menstrual_public = ?, hidden_categories_public = ?, enabled_categories = ?,
              custom_categories = ?, default_category_mode = ?, default_category = ?, updated_at = ?
@@ -1743,6 +1933,7 @@ export default {
         aliasPhonePublic,
         displayName,
         bio,
+        nextAvatarUrl,
         lang,
         currencyCode,
         calendarPublic,
@@ -1821,14 +2012,14 @@ export default {
       const category = String(body.category || "diary").trim();
       const rawAmount = sanitizeAmount(body.amount);
       const amount = getCategoryAmountTypeForUser(category, sess.user.custom_categories) === "none" ? 0 : rawAmount;
-      const note = String(body.note || "").trim();
+      const noteCheck = validateEntryNoteInput(body.note, 500);
       const isPublic = body.is_public === false ? 0 : 1;
 
       if (!isValidDateStr(entryDate)) return json({ error: "Format tanggal tidak valid." }, 400);
       if (!isValidTimeStr(entryTime)) return json({ error: "Format jam tidak valid." }, 400);
       if (!isAllowedCategoryForUser(category, sess.user.custom_categories)) return json({ error: "Kategori tidak valid." }, 400);
-      if (note.length < 1 || note.length > 500) return json({ error: "Catatan wajib diisi (maks 500 karakter)." }, 400);
-      if (hasSpamLinks(note)) return json({ error: "Maksimal 2 tautan aman per catatan." }, 400);
+      if (!noteCheck.ok) return json({ error: noteCheck.reason }, 400);
+      const note = noteCheck.text;
 
       const ts = nowSec();
       const dup = await env.DB.prepare(
@@ -1905,14 +2096,15 @@ export default {
       const category = typeof body.category === "string" ? body.category.trim() : existing.category;
       const rawAmount = body.amount !== undefined ? sanitizeAmount(body.amount) : sanitizeAmount(existing.amount);
       const amount = getCategoryAmountTypeForUser(category, sess.user.custom_categories) === "none" ? 0 : rawAmount;
-      const note = typeof body.note === "string" ? body.note.trim() : existing.note;
+      const noteInput = body.note !== undefined ? body.note : existing.note;
+      const noteCheck = validateEntryNoteInput(noteInput, 500);
       const isPublic = typeof body.is_public === "boolean" ? (body.is_public ? 1 : 0) : Number(existing.is_public);
 
       if (!isValidDateStr(entryDate)) return json({ error: "Format tanggal tidak valid." }, 400);
       if (!isValidTimeStr(entryTime)) return json({ error: "Format jam tidak valid." }, 400);
       if (!isAllowedCategoryForUser(category, sess.user.custom_categories)) return json({ error: "Kategori tidak valid." }, 400);
-      if (note.length < 1 || note.length > 500) return json({ error: "Catatan wajib diisi (maks 500 karakter)." }, 400);
-      if (hasSpamLinks(note)) return json({ error: "Maksimal 2 tautan aman per catatan." }, 400);
+      if (!noteCheck.ok) return json({ error: noteCheck.reason }, 400);
+      const note = noteCheck.text;
 
       await env.DB.prepare(
         \`UPDATE entries
@@ -2218,8 +2410,10 @@ export default {
         return json({ error: "Hanya owner atau admin grup yang dapat menambah anggota." }, 403);
       }
       const body = await request.json().catch(() => ({}));
-      const rawId = String(body.identifier || body.email || body.username || "").trim();
+      const rawId = stripUnsafeControlChars(body.identifier || body.email || body.username || "", false).slice(0, 120);
       if (!rawId) return json({ error: "Masukkan email, username, atau user ID." }, 400);
+      const idDanger = detectDangerousHtmlOrJs(rawId, { strictNoAngleBrackets: true, blockAllDataUris: true });
+      if (!idDanger.safe) return json({ error: "Identitas anggota: " + idDanger.reason }, 400);
       const rawRole = String(body.role || "member").trim().toLowerCase();
       const role = rawRole === "admin" && TENANT_ROLE_SET.has(rawRole) ? "admin" : "member";
 
@@ -2935,21 +3129,31 @@ export default {
     // SEO & AdSense crawler routes tailored strictly to logs.my.id
     if (path === "/robots.txt" && method === "GET") {
       return new Response(
-        "User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://logs.my.id/sitemap.xml\\n",
+        [
+          "User-agent: *",
+          "Allow: /",
+          "Disallow: /admin",
+          "Disallow: /admin/",
+          "Disallow: /api/",
+          "Sitemap: ${SITE_ORIGIN}/sitemap.xml",
+        ].join("\\n") + "\\n",
         { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } }
       );
     }
 
     if (path === "/sitemap.xml" && method === "GET") {
       const urls = [
-        ["https://logs.my.id/", "weekly", "1.0"],
-        ["https://logs.my.id/gariswaktu", "daily", "0.8"],
-        ["https://logs.my.id/setup", "monthly", "0.6"],
-        ["https://logs.my.id/tentang", "monthly", "0.7"],
-        ["https://logs.my.id/kontak", "monthly", "0.6"],
-        ["https://logs.my.id/privasi", "monthly", "0.5"],
-        ["https://logs.my.id/ketentuan", "monthly", "0.5"],
-        ["https://logs.my.id/disclaimer", "monthly", "0.5"],
+        ["${SITE_ORIGIN}/", "weekly", "1.0"],
+        ["${SITE_ORIGIN}/gariswaktu", "daily", "0.9"],
+        ["${SITE_ORIGIN}/grup", "weekly", "0.8"],
+        ["${SITE_ORIGIN}/panduan", "monthly", "0.8"],
+        ["${SITE_ORIGIN}/faq", "monthly", "0.8"],
+        ["${SITE_ORIGIN}/tentang", "monthly", "0.7"],
+        ["${SITE_ORIGIN}/kontak", "monthly", "0.6"],
+        ["${SITE_ORIGIN}/setup", "monthly", "0.6"],
+        ["${SITE_ORIGIN}/privasi", "monthly", "0.5"],
+        ["${SITE_ORIGIN}/ketentuan", "monthly", "0.5"],
+        ["${SITE_ORIGIN}/disclaimer", "monthly", "0.5"],
       ];
       const xml =
         '<?xml version="1.0" encoding="UTF-8"?>\\n' +
@@ -2967,13 +3171,263 @@ export default {
       });
     }
 
-    // Serve SPA assets via Workers Static Assets binding if attached
+    // Serve SPA assets via Workers Static Assets binding with crawler-aware SEO & JSON-LD HTML injection
     if (env.ASSETS && typeof env.ASSETS.fetch === "function") {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      const ct = (assetRes.headers.get("Content-Type") || "").toLowerCase();
+      if (method === "GET" && ct.includes("text/html") && !path.startsWith("/api/")) {
+        const html = await assetRes.text();
+        const injected = await injectWorkerSeoHtml(html, path, env);
+        const headers = new Headers(assetRes.headers);
+        headers.delete("content-length");
+        headers.set("Content-Type", "text/html; charset=utf-8");
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+        headers.set("Content-Security-Policy", "object-src 'none'; base-uri 'self'");
+        return new Response(injected, { status: assetRes.status, headers });
+      }
+      return assetRes;
     }
 
     return json({ status: "ok", service: "logs.my.id", database: "${LOGS_DB_NAME}", version: "${LOGS_WORKER_VERSION}" });
   },
 };
+
+const WORKER_FAQ_ITEMS = ${JSON.stringify(CORE_FAQ_ITEMS_ID)};
+
+function workerEscapeAttr(v) {
+  return String(v || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function workerEscapeText(v) {
+  return String(v || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function workerSafeJsonLd(s) {
+  return JSON.stringify(s).replace(/</g, "\\\\u003c").replace(/>/g, "\\\\u003e").replace(/\\u2028/g, "\\\\u2028").replace(/\\u2029/g, "\\\\u2029");
+}
+function workerBreadcrumb(items) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((it, idx) => ({
+      "@type": "ListItem",
+      position: idx + 1,
+      name: it.name,
+      item: "${SITE_ORIGIN}" + (it.path === "/" ? "/" : it.path),
+    })),
+  };
+}
+
+async function injectWorkerSeoHtml(htmlTemplate, rawPath, env) {
+  const clean = (rawPath || "/").split("?")[0].replace(/\\/+$/, "") || "/";
+  const orgSchema = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "${SITE_NAME}",
+    url: "${SITE_ORIGIN}",
+    logo: "${SITE_ORIGIN}/favicon-96x96.png",
+    contactPoint: { "@type": "ContactPoint", email: "admin@logs.my.id", contactType: "customer support" },
+  };
+  const siteSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "${SITE_NAME}",
+    url: "${SITE_ORIGIN}",
+    potentialAction: { "@type": "SearchAction", target: "${SITE_ORIGIN}/gariswaktu?q={search_term_string}", "query-input": "required name=search_term_string" },
+  };
+  const appSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "logs.my.id — Catatan Harian & Kalender 31 Hari",
+    url: "${SITE_ORIGIN}",
+    applicationCategory: "LifestyleApplication",
+    operatingSystem: "Web, Android, iOS",
+    isAccessibleForFree: true,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "IDR" },
+  };
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: WORKER_FAQ_ITEMS.map((f) => ({
+      "@type": "Question",
+      name: f.question,
+      acceptedAnswer: { "@type": "Answer", text: f.answer },
+    })),
+  };
+
+  let seo = {
+    canonicalPath: "/",
+    title: "logs.my.id — Catatan Harian & Keuangan Kalender 31 Hari",
+    description: "Catat makan, minum, belanja, uang masuk, pekerjaan, dan diary harian dalam kalender 31 hari dengan jam:menit akurat. Privat bawaan, gratis, dan ekspor JSON/CSV.",
+    ogType: "website",
+    robots: "index, follow",
+    jsonLd: [siteSchema, appSchema, orgSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }]), faqSchema],
+    heading: "logs.my.id — Catatan Harian & Keuangan Kalender 31 Hari",
+    lead: "Catat aktivitas makan, minum, belanja, uang masuk, siklus menstrual, pekerjaan, dan diary pribadi dalam kalender 31 hari lengkap dengan jam:menit.",
+    sections: [
+      { heading: "Privat Secara Bawaan", body: "Setiap akun baru dimulai dalam mode privat tanpa like, tanpa view count, dan mendukung ekspor JSON atau CSV kapan saja." },
+      { heading: "Garis Waktu Anonim & Grup Tertutup", body: "Jelajahi /gariswaktu atau bentuk ruang kolaborasi tertutup tim, keluarga, dan komunitas di /grup. Baca /panduan dan /faq untuk informasi lengkap." },
+    ],
+  };
+
+  if (clean === "/admin" || clean.startsWith("/admin/")) {
+    seo = {
+      canonicalPath: "/admin",
+      title: "Panel Moderasi & Administrasi — logs.my.id",
+      description: "Halaman internal administrasi dan moderasi dua faktor logs.my.id.",
+      ogType: "website",
+      robots: "noindex, nofollow, noarchive",
+      jsonLd: [],
+      heading: "Akses Terbatas — Panel Administrasi",
+      lead: "Halaman ini memerlukan autentikasi pengelola terverifikasi dua faktor.",
+      sections: [],
+    };
+  } else if (clean === "/gariswaktu" || clean === "/jejak-harian") {
+    seo = {
+      canonicalPath: "/gariswaktu",
+      title: "Garis Waktu Harian Anonim — Refleksi Sehari-hari | logs.my.id",
+      description: "Jelajahi catatan aktivitas harian anonim satu entri per kartu di logs.my.id tanpa nama akun, nominal uang, tombol like, maupun jumlah tayangan.",
+      ogType: "website",
+      robots: "index, follow",
+      jsonLd: [siteSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }, { name: "Garis Waktu", path: "/gariswaktu" }])],
+      heading: "Garis Waktu Harian Anonim — logs.my.id",
+      lead: "Potongan aktivitas sehari-hari secara anonim satu entri per kartu tanpa nama penulis, nominal keuangan, like, maupun view count.",
+      sections: [{ heading: "Moderasi Komentar Dua Lapis", body: "Komentar ditinjau admin dan disetujui pemilik catatan sebelum tampil." }],
+    };
+  } else if (clean === "/grup" || clean === "/tenant" || /^\\/(?:grup|tenant)\\/[a-z0-9-]+$/i.test(clean)) {
+    const slugMatch = clean.match(/^\\/(?:grup|tenant)\\/([a-z0-9-]+)$/i);
+    const gSlug = slugMatch ? slugMatch[1].toLowerCase() : null;
+    seo = {
+      canonicalPath: gSlug ? "/grup/" + gSlug : "/grup",
+      title: gSlug ? "Ruang Grup " + gSlug + " — Kolaborasi Tertutup | logs.my.id" : "Grup & Komunitas — Ruang Catatan Tim, Keluarga & Kantor | logs.my.id",
+      description: gSlug ? "Ruang kolaborasi tertutup " + gSlug + " di logs.my.id khusus anggota aktif." : "Kelola ruang catatan harian tertutup untuk keluarga, komunitas, tim kerja, kantor, dan UMKM dengan isolasi anggota aktif di logs.my.id.",
+      ogType: "website",
+      robots: gSlug ? "noindex, follow" : "index, follow",
+      jsonLd: [orgSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }, { name: "Grup", path: "/grup" }])],
+      heading: gSlug ? "Ruang Grup Tertutup: " + gSlug : "Grup & Ruang Catatan Kolaboratif Tertutup — logs.my.id",
+      lead: "Akses catatan kelompok terisolasi khusus untuk anggota aktif tanpa membocorkan nominal keuangan pribadi.",
+      sections: [],
+    };
+  } else if (clean === "/panduan") {
+    seo = {
+      canonicalPath: "/panduan",
+      title: "Panduan Mencatat Harian, Keuangan Rumah Tangga & UMKM | logs.my.id",
+      description: "Pelajari cara memanfaatkan kalender 31 hari logs.my.id untuk mengatur belanja keluarga, kas warung UMKM, jadwal shift kerja, hingga catatan belajar mahasiswa.",
+      ogType: "article",
+      robots: "index, follow",
+      jsonLd: [siteSchema, orgSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }, { name: "Panduan Penggunaan", path: "/panduan" }])],
+      heading: "Panduan Praktis Pencatatan Harian & Keuangan di logs.my.id",
+      lead: "Alur pencatatan 60 detik untuk rumah tangga, pemilik UMKM, pekerja shift, pekerja lepas, dan mahasiswa rantau.",
+      sections: [
+        { heading: "Pemisahan Kas & Kategori Kustom", body: "Gunakan kategori kustom seperti Kulakan Bahan, Bensin Motor, atau Kebutuhan Anak agar laporan bulanan lebih bersih." },
+      ],
+    };
+  } else if (clean === "/faq") {
+    seo = {
+      canonicalPath: "/faq",
+      title: "Tanya Jawab (FAQ) Privasi, Kalender & Fitur — logs.my.id",
+      description: "Jawaban lengkap seputar cara kerja kalender 31 hari logs.my.id, keamanan login Google, privasi data pribadi, moderasi /gariswaktu, dan ekspor CSV/JSON.",
+      ogType: "website",
+      robots: "index, follow",
+      jsonLd: [siteSchema, orgSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }, { name: "FAQ", path: "/faq" }]), faqSchema],
+      heading: "Pertanyaan yang Sering Diajukan (FAQ) — logs.my.id",
+      lead: "Jawaban atas pertanyaan umum seputar privasi bawaan, akun Google, /grup, /gariswaktu, dan ekspor data.",
+      sections: WORKER_FAQ_ITEMS.map((f) => ({ heading: f.question, body: f.answer })),
+    };
+  } else if (clean === "/tentang" || clean === "/kontak" || clean === "/privasi" || clean === "/ketentuan" || clean === "/disclaimer" || clean === "/setup") {
+    const map = {
+      "/tentang": ["Tentang logs.my.id — Misi & Arsitek Utama Andreas Wikan", "Mengenal visi logs.my.id sebagai jurnal harian dan pencatat keuangan kalender 31 hari yang tenang, privat secara bawaan, dan dirancang oleh Andreas Wikan.", "Tentang Kami"],
+      "/kontak": ["Kontak Resmi & Dukungan Pengguna — logs.my.id", "Hubungi pengelola logs.my.id melalui email admin@logs.my.id untuk bantuan akun Google, permintaan ekspor/penghapusan data, atau pelaporan penyalahgunaan.", "Kontak"],
+      "/privasi": ["Kebijakan Privasi & Perlindungan Data — logs.my.id", "Transparansi pemrosesan data Google Sign-In, penyimpanan catatan di Cloudflare D1, pembatasan IP ter-hash sesuai UU PDP, serta pengaturan cookie Google AdSense.", "Kebijakan Privasi"],
+      "/ketentuan": ["Syarat & Ketentuan Penggunaan Layanan — logs.my.id", "Ketentuan resmi penggunaan aplikasi catatan harian logs.my.id, aturan halaman publik /@username, hak kepemilikan catatan pengguna, dan kebijakan anti-spam.", "Syarat & Ketentuan"],
+      "/disclaimer": ["Disclaimer & Batasan Tanggung Jawab — logs.my.id", "Penafian resmi terkait sifat catatan pribadi keuangan maupun kesehatan pada logs.my.id serta batasan tanggung jawab atas konten publik pengguna.", "Disclaimer"],
+      "/setup": ["Panduan Setup Cloudflare D1, Worker & Google OAuth — logs.my.id", "Dokumentasi teknis instalasi logs.my.id menggunakan Cloudflare Worker, database D1 SQLite, Google Identity Services, dan Turnstile anti-spam.", "Panduan Setup D1"],
+    }[clean];
+    seo = {
+      canonicalPath: clean,
+      title: map[0],
+      description: map[1],
+      ogType: clean === "/setup" ? "article" : "website",
+      robots: "index, follow",
+      jsonLd: [orgSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }, { name: map[2], path: clean }])],
+      heading: map[2] + " — logs.my.id",
+      lead: map[1],
+      sections: [],
+    };
+  } else {
+    const pubMatch = clean.match(/^\\/@([a-z0-9][a-z0-9._-]{2,63})$/i);
+    if (pubMatch) {
+      const handle = pubMatch[1].toLowerCase();
+      const row = await env.DB.prepare(
+        "SELECT username, display_name, bio, calendar_public, timeline_public, suspended_at FROM users WHERE username = ? LIMIT 1"
+      ).bind(handle).first().catch(() => null);
+      const isPublic = Boolean(row && row.suspended_at === null && (Number(row.calendar_public) === 1 || Number(row.timeline_public) === 1));
+      if (!isPublic) {
+        seo = {
+          canonicalPath: "/@" + handle,
+          title: "@" + handle + " — Profil Privat | logs.my.id",
+          description: "Halaman kalender dan catatan akun ini diatur privat oleh pemiliknya.",
+          ogType: "website",
+          robots: "noindex, nofollow",
+          jsonLd: [],
+          heading: "Akun @" + handle + " Bersifat Privat",
+          lead: "Pemilik akun menjaga seluruh catatan tetap privat.",
+          sections: [],
+        };
+      } else {
+        const dName = String(row.display_name || ("@" + row.username));
+        const bioStr = String(row.bio || "");
+        seo = {
+          canonicalPath: "/@" + row.username,
+          title: dName + " (@" + row.username + ") — logs.my.id",
+          description: bioStr ? bioStr.slice(0, 120) + " — Catatan kalender publik @" + row.username + " di logs.my.id." : "Halaman kalender publik @" + row.username + " di logs.my.id.",
+          ogType: "website",
+          robots: "index, follow",
+          jsonLd: [siteSchema, workerBreadcrumb([{ name: "Beranda", path: "/" }, { name: "@" + row.username, path: "/@" + row.username }])],
+          heading: dName + " (@" + row.username + ")",
+          lead: bioStr || "Kalender aktivitas publik opsional yang dikendalikan pemilik akun.",
+          sections: [],
+        };
+      }
+    }
+  }
+
+  const canonicalUrl = "${SITE_ORIGIN}" + (seo.canonicalPath === "/" ? "/" : seo.canonicalPath);
+  const headTags = [
+    "<title>" + workerEscapeText(seo.title) + "</title>",
+    '<meta name="description" content="' + workerEscapeAttr(seo.description) + '" />',
+    '<meta name="robots" content="' + workerEscapeAttr(seo.robots) + '" />',
+    '<link rel="canonical" href="' + workerEscapeAttr(canonicalUrl) + '" />',
+    '<meta property="og:type" content="' + workerEscapeAttr(seo.ogType) + '" />',
+    '<meta property="og:site_name" content="${SITE_NAME}" />',
+    '<meta property="og:locale" content="id_ID" />',
+    '<meta property="og:url" content="' + workerEscapeAttr(canonicalUrl) + '" />',
+    '<meta property="og:title" content="' + workerEscapeAttr(seo.title) + '" />',
+    '<meta property="og:description" content="' + workerEscapeAttr(seo.description) + '" />',
+    '<meta property="og:image" content="${DEFAULT_OG_IMAGE}" />',
+    '<meta property="og:image:width" content="1200" />',
+    '<meta property="og:image:height" content="630" />',
+    '<meta name="twitter:card" content="summary_large_image" />',
+    '<meta name="twitter:title" content="' + workerEscapeAttr(seo.title) + '" />',
+    '<meta name="twitter:description" content="' + workerEscapeAttr(seo.description) + '" />',
+    '<meta name="twitter:image" content="${DEFAULT_OG_IMAGE}" />',
+    ...seo.jsonLd.map((s, idx) => '<script type="application/ld+json" data-seo-jsonld="' + idx + '">' + workerSafeJsonLd(s) + "</script>"),
+  ].join("\\n    ");
+
+  let out = htmlTemplate;
+  out = out.replace(/<title>[\\s\\S]*?<\\/title>/i, "");
+  out = out.replace(/<meta\\s+name="description"[\\s\\S]*?\\/>/gi, "");
+  out = out.replace(/<meta\\s+name="robots"[\\s\\S]*?\\/>/gi, "");
+  out = out.replace(/<link\\s+rel="canonical"[\\s\\S]*?\\/>/gi, "");
+  out = out.replace(/<meta\\s+property="og:[^"]+"[\\s\\S]*?\\/>/gi, "");
+  out = out.replace(/<meta\\s+name="twitter:[^"]+"[\\s\\S]*?\\/>/gi, "");
+  out = out.replace(/<script[^>]*type="application\\/ld\\+json"[^>]*>[\\s\\S]*?<\\/script>/gi, "");
+  out = out.replace("</head>", () => "    " + headTags + "\\n  </head>");
+
+  const navLinks = [["/","Beranda"],["/gariswaktu","Garis Waktu"],["/grup","Grup"],["/panduan","Panduan"],["/faq","FAQ"],["/tentang","Tentang Kami"],["/privasi","Privasi"],["/kontak","Kontak"]]
+    .map(([h, l]) => '<a href="' + h + '">' + workerEscapeText(l) + "</a>").join(" · ");
+  const secHtml = seo.sections.map((s) => "<section><h2>" + workerEscapeText(s.heading) + "</h2><p>" + workerEscapeText(s.body) + "</p></section>").join("");
+  const rootHtml = '<main data-ssr-preview="true" style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;line-height:1.6"><header><p><strong>logs.my.id</strong></p><nav aria-label="Navigasi utama">' + navLinks + "</nav></header><article><h1>" + workerEscapeText(seo.heading) + "</h1><p>" + workerEscapeText(seo.lead) + "</p>" + secHtml + "</article></main>";
+  return out.replace(/<div id="root"><\\/div>/i, () => '<div id="root">' + rootHtml + "</div>");
+}
 `;
 }

@@ -64,14 +64,22 @@ export function FrontpageSections({ lang, onStartClick, onNavigate }: FrontpageS
             </h2>
             <p className="text-[15px] text-slate-600 mt-1.5 leading-relaxed">
               {isEn
-                ? 'Choose from 7 core + custom categories (up to 18+ options). Need D1 setup or moderation details? Check '
-                : 'Pilih dari 7 kategori inti + kategori kustom (hingga 18+ opsi). Detail setup D1, Grup, dan moderasi tersedia di '}
+                ? 'Choose from 7 core + custom categories (up to 18+ options). Read the '
+                : 'Pilih dari 7 kategori inti + kategori kustom (hingga 18+ opsi). Baca '}
               <a
-                href="/setup"
-                onClick={handleLink('/setup')}
+                href="/panduan"
+                onClick={handleLink('/panduan')}
                 className="font-semibold text-emerald-700 hover:underline"
               >
-                {isEn ? 'D1 Setup' : 'Panduan Setup D1'}
+                {isEn ? 'Practical Guide' : 'Panduan'}
+              </a>
+              {', '}
+              <a
+                href="/faq"
+                onClick={handleLink('/faq')}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                FAQ
               </a>
               {', '}
               <a
@@ -81,13 +89,21 @@ export function FrontpageSections({ lang, onStartClick, onNavigate }: FrontpageS
               >
                 /grup
               </a>
-              {isEn ? ', and ' : ', dan '}
+              {', '}
               <a
                 href="/gariswaktu"
                 onClick={handleLink('/gariswaktu')}
                 className="font-semibold text-emerald-700 hover:underline"
               >
                 /gariswaktu
+              </a>
+              {isEn ? ', or ' : ', atau '}
+              <a
+                href="/setup"
+                onClick={handleLink('/setup')}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                {isEn ? 'D1 Setup' : 'Panduan Setup D1'}
               </a>
               {'.'}
             </p>

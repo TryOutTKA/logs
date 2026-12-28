@@ -96,6 +96,24 @@ export function SiteFooter({
               </li>
               <li>
                 <a
+                  href="/panduan"
+                  onClick={handleLink('/panduan')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  {isEn ? 'User Guide' : 'Panduan Penggunaan'}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/faq"
+                  onClick={handleLink('/faq')}
+                  className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"
+                >
+                  FAQ
+                </a>
+              </li>
+              <li>
+                <a
                   href="/setup"
                   onClick={handleLink('/setup')}
                   className="text-slate-300 hover:text-emerald-400 hover:underline transition-colors inline-flex items-center min-h-[28px]"

@@ -285,6 +285,20 @@ export function makeCustomCategoryId(label: string, existing: CustomCategory[] =
   return `${root}_${n}`;
 }
 
+export function isSafeHttpsAvatarUrl(raw: unknown): boolean {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 300 || /[<>"'\s`]/.test(s)) return false;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (/\.svg(?:$|\?)/i.test(parsed.pathname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeCustomCategories(input: unknown): CustomCategory[] {
   if (!Array.isArray(input)) return [];
   const colorSet = new Set<string>(CUSTOM_COLOR_KEYS);
@@ -295,7 +309,10 @@ export function sanitizeCustomCategories(input: unknown): CustomCategory[] {
     if (!item || typeof item !== 'object') continue;
     const raw = item as Record<string, unknown>;
     const id = String(raw.id || '').trim().toLowerCase();
-    const label = String(raw.label || '').trim().slice(0, 32);
+    const label = String(raw.label || '')
+      .replace(/[\x00-\x1f\x7f<>]/g, '')
+      .trim()
+      .slice(0, 32);
     if (!isCustomCategoryId(id) || !label || seen.has(id)) continue;
     const colorRaw = String(raw.color || 'emerald').trim();
     const color = (colorSet.has(colorRaw) ? colorRaw : 'emerald') as CategoryColorKey;

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { detectDangerousHtmlOrJs, stripUnsafeControlChars } from './inputSecurity.ts';
 
 export const TENANT_KINDS = ['company', 'group', 'team'] as const;
 export type TenantKind = (typeof TENANT_KINDS)[number];
@@ -126,6 +127,8 @@ const RESERVED_TENANT_SLUGS = new Set<string>([
   'kontak',
   'ketentuan',
   'disclaimer',
+  'faq',
+  'panduan',
   'sitemap',
   'robots',
 ]);
@@ -238,13 +241,20 @@ export function checkSafeText(
   maxLen: number,
   allowNewlines = false,
 ): { ok: true; text: string } | { ok: false; reason: string } {
-  const base = String(rawText ?? '');
+  const base = stripUnsafeControlChars(rawText, allowNewlines);
   const cleaned = allowNewlines
-    ? base.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/[ \t]+/g, ' ').trim()
+    ? base.replace(/\n{3,}/g, '\n\n').replace(/[ \t]+/g, ' ').trim()
     : base.replace(/\s+/g, ' ').trim();
 
   if (!cleaned) return { ok: false, reason: 'Teks tidak boleh kosong.' };
   if (cleaned.length > maxLen) return { ok: false, reason: `Melebihi batas ${maxLen} karakter.` };
+  const danger = detectDangerousHtmlOrJs(cleaned, {
+    strictNoAngleBrackets: true,
+    blockAllDataUris: true,
+  });
+  if (!danger.safe) {
+    return { ok: false, reason: danger.reason };
+  }
   if (EMAIL_REGEX.test(cleaned)) return { ok: false, reason: 'Mengandung alamat email.' };
   if (LINK_OR_DOMAIN_REGEX.test(cleaned)) {
     return { ok: false, reason: 'Mengandung tautan, domain, atau penyebutan akun.' };

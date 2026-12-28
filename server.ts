@@ -1,6 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
+import { injectSeoIntoHtml } from './src/seo/routeSeo.ts';
 import {
   getLogsWorkerSource,
   LOGS_DB_ID,
@@ -57,6 +59,19 @@ import {
   verifyPasscode,
   verifyTotpCode,
 } from './server/totp.ts';
+import {
+  buildEarlyAdopterUsers,
+  EARLY_ADOPTER_GROUPS,
+  EARLY_ADOPTER_TIMELINE_CARDS,
+} from './server/earlyAdopters.ts';
+import {
+  csvSafeCellEnhanced,
+  detectDangerousHtmlOrJs,
+  sanitizeSafeAvatarUrl,
+  stripUnsafeControlChars,
+  validateEntryNoteInput,
+  validateProfileTextField,
+} from './server/inputSecurity.ts';
 
 type BuiltInCategory =
   | 'makan'
@@ -263,6 +278,8 @@ const RESERVED_USERNAMES = new Set([
   'privasi',
   'ketentuan',
   'disclaimer',
+  'faq',
+  'panduan',
   'gariswaktu',
   'jejak-harian',
   'group',
@@ -553,17 +570,8 @@ function isValidTimeStr(s: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 }
 
-function hasSpamLinks(text: string): boolean {
-  const lower = String(text || '').toLowerCase();
-  if (/javascript:|data:|vbscript:/i.test(lower)) return true;
-  const urls = lower.match(/https?:\/\/[^\s]+/g) || [];
-  return urls.length > 2;
-}
-
 function csvSafeCell(val: unknown): string {
-  let s = String(val ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
+  return csvSafeCellEnhanced(val);
 }
 
 function emailToAlias(email: string): string {
@@ -617,8 +625,12 @@ function sanitizeCustomCategories(raw: unknown): CustomCategory[] {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
     const id = String(obj.id || '').trim().toLowerCase();
-    const label = String(obj.label || '').trim().slice(0, 32);
+    const label = stripUnsafeControlChars(obj.label || '', false)
+      .replace(/[<>]/g, '')
+      .slice(0, 32);
     if (!/^custom_[a-z0-9_]{1,40}$/.test(id) || !label || seen.has(id)) continue;
+    const danger = detectDangerousHtmlOrJs(label, { strictNoAngleBrackets: true, blockAllDataUris: true });
+    if (!danger.safe) continue;
     const colorRaw = String(obj.color || 'emerald').trim() as CategoryColorKey;
     const color = ALLOWED_CUSTOM_COLORS.has(colorRaw) ? colorRaw : 'emerald';
     const typeRaw = String(obj.amount_type || 'expense').trim() as CategoryAmountType;
@@ -705,7 +717,7 @@ function formatPublicUser(u: UserRow) {
     alias_phone_public: u.alias_phone_public,
     display_name: u.display_name,
     bio: u.bio,
-    avatar_url: u.avatar_url,
+    avatar_url: sanitizeSafeAvatarUrl(u.avatar_url),
     lang: u.lang,
     currency_code: u.currency_code,
     calendar_public: u.calendar_public,
@@ -903,8 +915,215 @@ function ensureDemoUser(): UserRow {
   return user;
 }
 
+function findTenantBySlug(rawSlug: string): TenantRow | undefined {
+  const s = sanitizeTenantSlug(rawSlug);
+  for (const t of tenantsStore.values()) {
+    if (t.slug === s && t.archived_at === null) return t;
+  }
+  return undefined;
+}
+
+let earlyAdoptersSeeded = false;
+
+function seedEarlyAdopters(): void {
+  if (earlyAdoptersSeeded) return;
+  earlyAdoptersSeeded = true;
+
+  const ts = nowSec();
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const maxDay = Math.max(10, Math.min(now.getDate(), 28));
+  const mm = String(m).padStart(2, '0');
+  const formatOffsetDate = (offsetDays: number) => {
+    const day = Math.max(1, Math.min(maxDay - offsetDays, 28));
+    return `${y}-${mm}-${String(day).padStart(2, '0')}`;
+  };
+
+  const seeds = buildEarlyAdopterUsers(ts);
+  const indexToUser = new Map<number, UserRow>();
+
+  for (const s of seeds) {
+    let user = findUserByGoogleSub(s.google_sub);
+    if (!user) {
+      let uname = s.username;
+      if (findUserByUsername(uname)) {
+        uname = `${uname.slice(0, 22)}_${s.index + 1}`;
+      }
+      user = {
+        id: nextUserId++,
+        google_sub: s.google_sub,
+        email: s.email,
+        username: uname,
+        phone: '',
+        alias_email_public: false,
+        alias_phone_public: false,
+        display_name: s.display_name,
+        bio: s.bio,
+        avatar_url: '',
+        lang: 'id',
+        currency_code: s.currency_code,
+        calendar_public: s.calendar_public,
+        timeline_public: s.timeline_public,
+        hide_amounts_public: s.hide_amounts_public,
+        hide_menstrual_public: s.hide_menstrual_public,
+        hidden_categories_public: ['menstrual'],
+        enabled_categories: [...s.enabled_categories],
+        custom_categories: s.custom_categories.map((c) => ({ ...c })),
+        default_category_mode: 'last_used',
+        default_category: s.default_category,
+        last_used_category: s.entries[0]?.category || s.default_category,
+        admin_role: 'none',
+        staff_permissions: [],
+        allowed_tenant_ids: [],
+        suspended_at: null,
+        suspended_reason: '',
+        suspended_by: '',
+        created_at: ts - s.createdOffsetDays * 86400,
+        updated_at: ts - (s.index % 6) * 3600,
+      };
+      usersStore.set(user.id, user);
+
+      for (const e of s.entries) {
+        const entryDate = formatOffsetDate(e.offsetDays);
+        const createdAt = ts - e.offsetDays * 86400 - (s.index % 5) * 1800;
+        const row: EntryRow = {
+          id: nextEntryId++,
+          user_id: user.id,
+          entry_date: entryDate,
+          entry_time: e.time,
+          category: e.category,
+          amount: e.amount,
+          note: e.note,
+          is_public: e.is_public,
+          created_at: createdAt,
+          updated_at: createdAt,
+        };
+        entriesStore.set(row.id, row);
+      }
+    }
+    indexToUser.set(s.index, user);
+  }
+
+  // Bidirectional realistic friendships across cohorts
+  const friendPairs: Array<[number, number]> = [
+    [0, 1], [0, 3], [0, 6], [1, 7], [2, 8], [3, 64], [4, 10], [6, 17],
+    [20, 21], [20, 24], [35, 36], [35, 37], [36, 39], [50, 51], [50, 52],
+    [64, 66], [65, 67], [80, 81], [82, 83], [84, 85],
+  ];
+  for (const [aIdx, bIdx] of friendPairs) {
+    const a = indexToUser.get(aIdx);
+    const b = indexToUser.get(bIdx);
+    if (a && b && a.id !== b.id) {
+      userFriendsStore.add(`${a.id}:${b.id}`);
+      userFriendsStore.add(`${b.id}:${a.id}`);
+    }
+  }
+
+  // Seed authentic Indonesian groups/communities
+  const slugToTenant = new Map<string, TenantRow>();
+  for (const g of EARLY_ADOPTER_GROUPS) {
+    let existing = findTenantBySlug(g.slug);
+    const owner = indexToUser.get(g.ownerIndex);
+    if (!existing && owner) {
+      existing = {
+        id: nextTenantId++,
+        slug: g.slug,
+        name: g.name,
+        kind: g.kind,
+        group_type: g.group_type,
+        description: g.description,
+        visibility_default: g.visibility_default,
+        owner_user_id: owner.id,
+        created_at: ts - 18 * 86400,
+        updated_at: ts - 1800,
+        archived_at: null,
+      };
+      tenantsStore.set(existing.id, existing);
+
+      const adminSet = new Set(g.adminIndices);
+      const memberSet = new Set<number>([g.ownerIndex, ...g.adminIndices, ...g.memberIndices]);
+      for (const mIdx of memberSet) {
+        const memUser = indexToUser.get(mIdx);
+        if (!memUser) continue;
+        const role: TenantMemberRole =
+          mIdx === g.ownerIndex ? 'owner' : adminSet.has(mIdx) ? 'admin' : 'member';
+        tenantMembersStore.set(`${existing.id}:${memUser.id}`, {
+          id: nextTenantMemberId++,
+          tenant_id: existing.id,
+          user_id: memUser.id,
+          role,
+          status: 'active',
+          invited_by: mIdx === g.ownerIndex ? null : owner.id,
+          joined_at: ts - 14 * 86400,
+          removed_at: null,
+          updated_at: ts - 14 * 86400,
+        });
+      }
+    }
+    if (existing) slugToTenant.set(g.slug, existing);
+  }
+
+  // Seed single-entry anonymous /gariswaktu cards & moderated comments
+  for (let i = 0; i < EARLY_ADOPTER_TIMELINE_CARDS.length; i++) {
+    const c = EARLY_ADOPTER_TIMELINE_CARDS[i];
+    const owner = indexToUser.get(c.ownerIndex);
+    if (!owner) continue;
+    const tenant = c.groupSlug ? slugToTenant.get(c.groupSlug) : undefined;
+    if (c.visibility_scope === 'tenant' && !tenant) continue;
+    const entryDate = formatOffsetDate(c.offsetDays);
+    const createdAt = ts - c.offsetDays * 86400 - (i + 1) * 1400;
+    const cardId = nextTimelineCardId++;
+    timelineCardsStore.set(cardId, {
+      id: cardId,
+      user_id: owner.id,
+      tenant_id: tenant ? tenant.id : null,
+      visibility_scope: c.visibility_scope,
+      entry_date: entryDate,
+      role: c.role,
+      alias: `${c.category_label} · ${c.time}`,
+      date_label: formatCoarseDateLabel(entryDate),
+      entries: [
+        {
+          time: c.time,
+          category: c.category,
+          category_label: c.category_label,
+          text: c.text,
+        },
+      ],
+      status: 'active',
+      report_count: 0,
+      hidden_reason: '',
+      created_at: createdAt,
+      updated_at: createdAt,
+    });
+
+    for (const cm of c.comments) {
+      const author = indexToUser.get(cm.authorIndex);
+      if (!author) continue;
+      const cid = nextTimelineCommentId++;
+      const cTs = createdAt + 900;
+      timelineCommentsStore.set(cid, {
+        id: cid,
+        tenant_id: tenant ? tenant.id : null,
+        card_id: cardId,
+        owner_user_id: owner.id,
+        author_user_id: author.id,
+        body_text: cm.body_text,
+        admin_status: cm.admin_status,
+        owner_status: cm.owner_status,
+        created_at: cTs,
+        updated_at: cTs,
+        moderated_at: cm.admin_status === 'approved' ? cTs + 120 : null,
+        moderated_by: cm.admin_status === 'approved' ? 'system-review' : '',
+        published_at: cm.owner_status === 'published' ? cTs + 240 : null,
+      });
+    }
+  }
+}
+
 function seedInitialMultiTenantData(demoUser: UserRow, ts: number): void {
-  if (tenantsStore.size > 0) return;
+  if (findTenantBySlug('tim-produk')) return;
 
   // Create a secondary seeded colleague account for realistic preview (friends + tenant)
   const colleague: UserRow = {
@@ -1200,12 +1419,17 @@ async function verifyGoogleIdToken(idToken: unknown): Promise<{
   if (!issOk || !audOk || !verified || !expOk || !payload.sub || !payload.email) {
     return null;
   }
-  const rawPic = String(payload.picture || '');
-  const safeAvatar = /^https:\/\//.test(rawPic) ? rawPic.slice(0, 300) : '';
+  const safeAvatar = sanitizeSafeAvatarUrl(payload.picture);
+  const safeName = stripUnsafeControlChars(
+    String(payload.name || String(payload.email).split('@')[0]),
+    false,
+  )
+    .replace(/[<>]/g, '')
+    .slice(0, 60);
   return {
     sub: String(payload.sub),
     email: String(payload.email).toLowerCase(),
-    name: String(payload.name || String(payload.email).split('@')[0]).slice(0, 60),
+    name: safeName || 'Pengguna',
     picture: safeAvatar,
   };
 }
@@ -1233,6 +1457,10 @@ async function createApp() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'");
+    }
     next();
   });
 
@@ -1276,6 +1504,8 @@ async function createApp() {
     res.setHeader('Cache-Control', 'no-store');
     res.json(report);
   });
+
+  seedEarlyAdopters();
 
   if (DEMO_LOGIN_ENABLED) {
     ensureDemoUser();
@@ -1569,10 +1799,38 @@ async function createApp() {
       user.default_category = body.default_category as DiaryCategory;
     }
     if (typeof body.display_name === 'string') {
-      user.display_name = body.display_name.trim().slice(0, 60);
+      const checkName = validateProfileTextField(body.display_name, 'Nama tampilan', 60, {
+        maxUrls: 0,
+        allowEmpty: true,
+      });
+      if (!checkName.ok) {
+        res.status(400).json({ error: checkName.reason });
+        return;
+      }
+      user.display_name = checkName.text;
     }
     if (typeof body.bio === 'string') {
-      user.bio = body.bio.trim().slice(0, 180);
+      const checkBio = validateProfileTextField(body.bio, 'Bio', 180, {
+        maxUrls: 1,
+        allowEmpty: true,
+      });
+      if (!checkBio.ok) {
+        res.status(400).json({ error: checkBio.reason });
+        return;
+      }
+      user.bio = checkBio.text;
+    }
+    if (body.avatar_url !== undefined) {
+      if (typeof body.avatar_url !== 'string') {
+        res.status(400).json({ error: 'Format avatar URL tidak valid.' });
+        return;
+      }
+      const trimmedAv = body.avatar_url.trim();
+      if (trimmedAv && !sanitizeSafeAvatarUrl(trimmedAv)) {
+        res.status(400).json({ error: 'Avatar URL harus berupa tautan https:// yang aman (non-SVG).' });
+        return;
+      }
+      user.avatar_url = trimmedAv ? sanitizeSafeAvatarUrl(trimmedAv) : '';
     }
     if (body.lang === 'en' || body.lang === 'id') {
       user.lang = body.lang;
@@ -1682,7 +1940,7 @@ async function createApp() {
     const category = String(body.category || 'diary').trim() as DiaryCategory;
     const rawAmount = sanitizeAmount(body.amount);
     const amount = getCategoryAmountTypeForUser(category, sess.user) === 'none' ? 0 : rawAmount;
-    const note = String(body.note || '').trim();
+    const noteCheck = validateEntryNoteInput(body.note, 500);
     const isPublic = body.is_public === false ? false : true;
 
     if (!isValidDateStr(entryDate)) {
@@ -1697,14 +1955,11 @@ async function createApp() {
       res.status(400).json({ error: 'Kategori tidak valid.' });
       return;
     }
-    if (note.length < 1 || note.length > 500) {
-      res.status(400).json({ error: 'Catatan wajib diisi (maks 500 karakter).' });
+    if (!noteCheck.ok) {
+      res.status(400).json({ error: noteCheck.reason });
       return;
     }
-    if (hasSpamLinks(note)) {
-      res.status(400).json({ error: 'Maksimal 2 tautan aman per catatan.' });
-      return;
-    }
+    const note = noteCheck.text;
 
     const ts = nowSec();
     for (const existing of entriesStore.values()) {
@@ -1793,7 +2048,8 @@ async function createApp() {
     const category = (typeof body.category === 'string' ? body.category.trim() : existing.category) as DiaryCategory;
     const rawAmount = body.amount !== undefined ? sanitizeAmount(body.amount) : existing.amount;
     const amount = getCategoryAmountTypeForUser(category, sess.user) === 'none' ? 0 : rawAmount;
-    const note = typeof body.note === 'string' ? body.note.trim() : existing.note;
+    const noteInput = body.note !== undefined ? body.note : existing.note;
+    const noteCheck = validateEntryNoteInput(noteInput, 500);
     const isPublic = typeof body.is_public === 'boolean' ? body.is_public : existing.is_public;
 
     if (!isValidDateStr(entryDate)) {
@@ -1808,14 +2064,11 @@ async function createApp() {
       res.status(400).json({ error: 'Kategori tidak valid.' });
       return;
     }
-    if (note.length < 1 || note.length > 500) {
-      res.status(400).json({ error: 'Catatan wajib diisi (maks 500 karakter).' });
+    if (!noteCheck.ok) {
+      res.status(400).json({ error: noteCheck.reason });
       return;
     }
-    if (hasSpamLinks(note)) {
-      res.status(400).json({ error: 'Maksimal 2 tautan aman per catatan.' });
-      return;
-    }
+    const note = noteCheck.text;
 
     existing.entry_date = entryDate;
     existing.entry_time = entryTime;
@@ -1865,7 +2118,7 @@ async function createApp() {
       username: user.username,
       display_name: user.display_name,
       bio: user.bio,
-      avatar_url: user.avatar_url,
+      avatar_url: sanitizeSafeAvatarUrl(user.avatar_url),
       lang: user.lang,
       currency_code: user.currency_code,
       custom_categories: user.custom_categories.filter((c) => !hiddenSet.has(c.id)),
@@ -3573,14 +3826,6 @@ async function createApp() {
     res.json({ logs });
   });
 
-  function findTenantBySlug(rawSlug: string): TenantRow | undefined {
-    const s = sanitizeTenantSlug(rawSlug);
-    for (const t of tenantsStore.values()) {
-      if (t.slug === s && t.archived_at === null) return t;
-    }
-    return undefined;
-  }
-
   function getActiveMember(tenantId: number, userId: number): TenantMemberRow | undefined {
     const row = tenantMembersStore.get(`${tenantId}:${userId}`);
     return row && row.status === 'active' ? row : undefined;
@@ -3933,9 +4178,14 @@ async function createApp() {
       return;
     }
     const body = (req.body || {}) as Record<string, unknown>;
-    const rawId = String(body.identifier || body.email || body.username || '').trim();
+    const rawId = stripUnsafeControlChars(body.identifier || body.email || body.username || '', false).slice(0, 120);
     if (!rawId) {
       res.status(400).json({ error: 'Masukkan email, username, atau user ID.' });
+      return;
+    }
+    const idDanger = detectDangerousHtmlOrJs(rawId, { strictNoAngleBrackets: true, blockAllDataUris: true });
+    if (!idDanger.safe) {
+      res.status(400).json({ error: `Identitas anggota: ${idDanger.reason}` });
       return;
     }
     const rawRole = String(body.role || 'member').trim().toLowerCase();
@@ -4887,6 +5137,8 @@ async function createApp() {
       [
         'User-agent: *',
         'Allow: /',
+        'Disallow: /admin',
+        'Disallow: /admin/',
         'Disallow: /api/',
         'Sitemap: https://logs.my.id/sitemap.xml',
       ].join('\n') + '\n',
@@ -4896,10 +5148,13 @@ async function createApp() {
   app.get('/sitemap.xml', (_req, res) => {
     const urls = [
       { loc: 'https://logs.my.id/', priority: '1.0', changefreq: 'weekly' },
-      { loc: 'https://logs.my.id/gariswaktu', priority: '0.8', changefreq: 'daily' },
-      { loc: 'https://logs.my.id/setup', priority: '0.6', changefreq: 'monthly' },
+      { loc: 'https://logs.my.id/gariswaktu', priority: '0.9', changefreq: 'daily' },
+      { loc: 'https://logs.my.id/grup', priority: '0.8', changefreq: 'weekly' },
+      { loc: 'https://logs.my.id/panduan', priority: '0.8', changefreq: 'monthly' },
+      { loc: 'https://logs.my.id/faq', priority: '0.8', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/tentang', priority: '0.7', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/kontak', priority: '0.6', changefreq: 'monthly' },
+      { loc: 'https://logs.my.id/setup', priority: '0.6', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/privasi', priority: '0.5', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/ketentuan', priority: '0.5', changefreq: 'monthly' },
       { loc: 'https://logs.my.id/disclaimer', priority: '0.5', changefreq: 'monthly' },
@@ -4918,7 +5173,45 @@ async function createApp() {
     res.send(xml);
   });
 
-  // Frontend serving (Vite middleware in dev, dist/ in production)
+  function isHtmlPageRequest(req: express.Request): boolean {
+    if (req.method !== 'GET') return false;
+    const p = req.path || '/';
+    if (
+      p.startsWith('/api/') ||
+      p.startsWith('/@vite') ||
+      p.startsWith('/@fs') ||
+      p.startsWith('/@id') ||
+      p.startsWith('/@react-refresh') ||
+      p.startsWith('/src/') ||
+      p.startsWith('/node_modules/') ||
+      p.startsWith('/assets/') ||
+      p.startsWith('/images/')
+    ) {
+      return false;
+    }
+    if (/\.[a-z0-9]{1,8}$/i.test(p)) return false;
+    const accept = req.get('Accept') || '';
+    if (accept && !accept.includes('text/html') && !accept.includes('*/*')) return false;
+    return true;
+  }
+
+  function resolveDynamicProfileSeo(reqPath: string) {
+    const pubMatch = reqPath.replace(/\/+$/, '').match(/^\/@([a-z0-9][a-z0-9._-]{2,63})$/i);
+    if (!pubMatch) return undefined;
+    const u = resolveUserByPublicIdentifier(pubMatch[1]);
+    if (!u || u.suspended_at !== null) {
+      return { username: pubMatch[1].toLowerCase(), displayName: '', bio: '', isPublic: false };
+    }
+    const isPublic = Boolean(u.calendar_public || u.timeline_public);
+    return {
+      username: u.username,
+      displayName: isPublic ? u.display_name : '',
+      bio: isPublic ? u.bio : '',
+      isPublic,
+    };
+  }
+
+  // Frontend serving (Vite middleware in dev, dist/ in production) with crawler-aware HTML injection
   const isProd = process.env.NODE_ENV === 'production';
   let viteClose: (() => Promise<void>) | null = null;
   if (!isProd) {
@@ -4928,12 +5221,32 @@ async function createApp() {
       appType: 'spa',
     });
     viteClose = () => vite.close();
+    const indexHtmlPath = path.resolve(process.cwd(), 'index.html');
+    app.use(async (req, res, next) => {
+      if (!isHtmlPageRequest(req)) return next();
+      try {
+        const rawHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
+        const seoHtml = injectSeoIntoHtml(rawHtml, req.path, {
+          dynamicProfile: resolveDynamicProfileSeo(req.path),
+        });
+        const transformed = await vite.transformIndexHtml(req.originalUrl, seoHtml);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(transformed);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const distIndexPath = path.join(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      const rawHtml = fs.readFileSync(distIndexPath, 'utf-8');
+      const seoHtml = injectSeoIntoHtml(rawHtml, req.path, {
+        dynamicProfile: resolveDynamicProfileSeo(req.path),
+      });
+      res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(seoHtml);
     });
   }
 

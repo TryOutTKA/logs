@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import {
   DEFAULT_CURRENCY_CODE,
+  isSafeHttpsAvatarUrl,
   makeDateKey,
   makeMonthKey,
   sanitizeCurrencyCode,
@@ -160,7 +161,7 @@ export function PublicProfileView({
       </button>
 
       <header className="mb-5 flex items-center gap-4">
-        {profile.avatar_url ? (
+        {isSafeHttpsAvatarUrl(profile.avatar_url) ? (
           <img
             src={profile.avatar_url}
             alt={profile.display_name || profile.username}
