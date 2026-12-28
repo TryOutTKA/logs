@@ -22,46 +22,81 @@ export function BrandLogo({
     onNavigate(href);
   };
 
-  const wordClass =
+  const primaryFill = isDark ? '#f8fafc' : '#0f172a';
+  const accentFill = isDark ? '#34d399' : '#059669';
+  const svgSizeClass =
     size === 'footer'
-      ? 'text-[27px] pb-[5px] tracking-[0.09em]'
-      : 'text-[19px] sm:text-[26px] pb-[2px] sm:pb-[5px] tracking-[0.05em] sm:tracking-[0.09em]';
+      ? 'h-[26px] w-auto'
+      : 'h-[19px] sm:h-[25px] w-auto';
   const subClass =
     size === 'footer'
-      ? 'text-[13.5px] tracking-[0.05em]'
-      : 'text-[10px] sm:text-[13.5px] tracking-[0.03em] sm:tracking-[0.05em]';
+      ? 'text-[12.5px] tracking-[0.14em]'
+      : 'text-[9.5px] sm:text-[12px] tracking-[0.12em] sm:tracking-[0.14em]';
 
   return (
     <a
       href={href}
       onClick={handleClick}
       aria-label="LOGS — logs.my.id"
-      className={`inline-flex flex-col items-start no-underline shrink-0 leading-none select-none ${
-        size === 'footer' ? 'gap-1' : 'gap-[2px] sm:gap-1'
+      className={`group inline-flex flex-col items-start no-underline shrink-0 leading-none select-none ${
+        size === 'footer' ? 'gap-[5px]' : 'gap-[3px] sm:gap-[4px]'
       }`}
     >
       <span
-        className={`relative inline-flex items-baseline font-extrabold uppercase leading-none ${wordClass}`}
+        className={`relative inline-flex items-center ${
+          size === 'footer' ? 'pb-[6px]' : 'pb-[3px] sm:pb-[5px]'
+        }`}
       >
-        <span className={isDark ? 'text-slate-50' : 'text-slate-900'}>LO</span>
-        <span className={isDark ? 'text-emerald-400' : 'text-emerald-600'}>GS</span>
+        <svg
+          viewBox="0 0 132 30"
+          fill="none"
+          aria-hidden="true"
+          className={`block transition-opacity duration-200 group-hover:opacity-90 ${svgSizeClass}`}
+        >
+          {/* L: Chamfered architectural vertical axis */}
+          <path
+            d="M4.5 4H7.6V20.6H25V23.4L22.4 26H2V6.5Z"
+            fill={primaryFill}
+          />
+          {/* O: Geometric squircle ring with central emerald record node */}
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M37.5 4H54.5L60 9.5V20.5L54.5 26H37.5L32 20.5V9.5L37.5 4ZM39.7 9.2L37.2 11.7V18.3L39.7 20.8H52.3L54.8 18.3V11.7L52.3 9.2H39.7Z"
+            fill={primaryFill}
+          />
+          <circle cx="46" cy="15" r="2.35" fill={accentFill} />
+          {/* G: Chamfered geometric G in emerald */}
+          <path
+            d="M72.5 4H94V9.2H74.6L72.2 11.6V18.4L74.6 20.8H87.8L89.8 18.8V17.8H81.5V13.2H95V20.5L89.5 26H72.5L67 20.5V9.5L72.5 4Z"
+            fill={accentFill}
+          />
+          {/* S: Matching chamfered geometric S in emerald */}
+          <path
+            d="M107.5 4H128V9.2H109.2L107.2 11.2V12.6H124.2L129 17.4V20.8L123.8 26H102V20.8H121.6L123.8 18.6V17.2H106.8L102 12.4V9.5L107.5 4Z"
+            fill={accentFill}
+          />
+        </svg>
+
+        {/* Precision split baseline bar */}
         <span
           aria-hidden="true"
           className={`absolute left-0 right-0 bottom-0 rounded-full flex overflow-hidden ${
-            size === 'footer' ? 'h-[3px]' : 'h-[2px] sm:h-[3px]'
+            size === 'footer' ? 'h-[3px]' : 'h-[2px] sm:h-[2.5px]'
           }`}
         >
           <span
-            className={`w-[50%] h-full ${isDark ? 'bg-slate-50' : 'bg-slate-900'}`}
+            className={`w-[48%] h-full ${isDark ? 'bg-slate-50' : 'bg-slate-900'}`}
           />
           <span
-            className={`w-[50%] h-full ${isDark ? 'bg-emerald-400' : 'bg-emerald-600'}`}
+            className={`w-[52%] h-full ${isDark ? 'bg-emerald-400' : 'bg-emerald-600'}`}
           />
         </span>
       </span>
       <span
-        className={`font-bold leading-[1.1] ${subClass} ${
-          isDark ? 'text-slate-400' : 'text-slate-600'
+        style={{ fontFamily: '"Space Grotesk", "Plus Jakarta Sans", sans-serif' }}
+        className={`font-bold lowercase leading-[1.1] ${subClass} ${
+          isDark ? 'text-slate-300' : 'text-slate-600'
         }`}
       >
         logs.my.id
