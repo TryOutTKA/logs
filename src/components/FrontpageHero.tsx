@@ -24,7 +24,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'solo-creator-plum',
     name: 'Royal Plum Creator',
-    img: '/images/hero-solo-woman-38c.jpg',
+    img: '/images/hero-solo-woman-38c.webp',
     altId: 'Wanita kreator berhijab menulis catatan pagi di meja kayu ek dengan pencahayaan alami tenang',
     altEn: 'Southeast Asian creator in hijab calmly writing morning notes at a light oak desk',
     widescreenSafeZone: true,
@@ -41,7 +41,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'solo-morning',
     name: 'Royal Plum Morning',
-    img: '/images/hero-solo-woman-morning.jpg',
+    img: '/images/hero-solo-woman-morning.webp',
     altId: 'Wanita pekerja menulis catatan harian di buku linen pada pagi hari dengan ruang kerja tenang',
     altEn: 'Southeast Asian creator calmly writing morning notes in a linen notebook at a light oak desk',
     widescreenSafeZone: true,
@@ -58,7 +58,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'solo-man-desk',
     name: 'Slate Amber Desk',
-    img: '/images/hero-solo-man-desk.jpg',
+    img: '/images/hero-solo-man-desk.webp',
     altId: 'Pria pekerja meninjau ringkasan waktu dan pengeluaran harian di meja kerja sore dengan lampu hangat',
     altEn: 'Southeast Asian man reviewing a calm daily time and expense summary at his desk in late afternoon',
     widescreenSafeZone: true,
@@ -75,7 +75,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'team-standup',
     name: 'Indigo Team Standup',
-    img: '/images/hero-team-standup.jpg',
+    img: '/images/hero-team-standup.webp',
     altId: 'Tiga profesional muda berdiskusi santai saat check-in pagi di meja kayu dengan catatan dan laptop',
     altEn: 'Three diverse young professionals having a relaxed morning check-in around a communal wooden table',
     widescreenSafeZone: true,
@@ -92,7 +92,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'group-cafe',
     name: 'Sand Cafe Group',
-    img: '/images/hero-group-cafe.jpg',
+    img: '/images/hero-group-cafe.webp',
     altId: 'Dua rekan kerja di kafe Jakarta membandingkan catatan aktivitas harian di tablet dengan dua cangkir teh',
     altEn: 'Two Jakarta coworkers quietly comparing handwritten activity notes on a tablet at a glass-walled cafe',
     widescreenSafeZone: true,
@@ -109,7 +109,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'company-dusk',
     name: 'Midnight Silver Ops',
-    img: '/images/hero-company-dusk.jpg',
+    img: '/images/hero-company-dusk.webp',
     altId: 'Kepala operasional di Jakarta meninjau ringkasan shift harian di ruang rapat kaca saat senja',
     altEn: 'Jakartan operations lead reviewing a concise shift overview on a tablet inside a glass meeting room at dusk',
     widescreenSafeZone: true,
@@ -126,7 +126,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'solo-woman-home',
     name: 'Warm Home Family',
-    img: '/images/hero-solo-woman-sexy.jpg',
+    img: '/images/hero-solo-woman-sexy.webp',
     altId: 'Ibu muda Indonesia menghitung pengeluaran rumah tangga di laptop di meja makan rumah sementara suami dan anak bermain di lantai latar belakang',
     altEn: 'Young Indonesian mother organizing household expenses on a laptop at home while her husband and child play on the living room rug',
     widescreenSafeZone: true,
@@ -143,7 +143,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'emerald',
     name: 'Emerald Editorial',
-    img: '/images/hero-emerald-editor.jpg',
+    img: '/images/hero-emerald-editor.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Emerald Editorial',
     altEn: 'logs.my.id workspace preview in Emerald Editorial theme',
     bgGradient:
@@ -159,7 +159,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'midnight',
     name: 'Midnight Glass',
-    img: '/images/hero-midnight-editor.jpg',
+    img: '/images/hero-midnight-editor.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Midnight Glass',
     altEn: 'logs.my.id workspace preview in Midnight Glass theme',
     bgGradient:
@@ -175,7 +175,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'terracotta',
     name: 'Warm Terracotta',
-    img: '/images/hero-terracotta-hijab.jpg',
+    img: '/images/hero-terracotta-hijab.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Warm Terracotta',
     altEn: 'logs.my.id workspace preview in Warm Terracotta theme',
     bgGradient:
@@ -191,7 +191,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'violet',
     name: 'Royal Violet',
-    img: '/images/hero-violet-editor.jpg',
+    img: '/images/hero-violet-editor.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Royal Violet',
     altEn: 'logs.my.id workspace preview in Royal Violet theme',
     bgGradient:
@@ -207,7 +207,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'rose',
     name: 'Rose Noir',
-    img: '/images/hero-rose-noir-hijab.jpg',
+    img: '/images/hero-rose-noir-hijab.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Rose Noir',
     altEn: 'logs.my.id workspace preview in Rose Noir theme',
     bgGradient:
@@ -223,7 +223,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'oceanic',
     name: 'Oceanic Teal',
-    img: '/images/hero-oceanic-teal-editor.jpg',
+    img: '/images/hero-oceanic-teal-editor.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Oceanic Teal',
     altEn: 'logs.my.id workspace preview in Oceanic Teal theme',
     bgGradient:
@@ -239,7 +239,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'crimson',
     name: 'Crimson Studio',
-    img: '/images/hero-crimson-glasses.jpg',
+    img: '/images/hero-crimson-glasses.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Crimson Studio',
     altEn: 'logs.my.id workspace preview in Crimson Studio theme',
     bgGradient:
@@ -255,7 +255,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'teal-slate',
     name: 'Teal Slate',
-    img: '/images/hero-teal-glasses.jpg',
+    img: '/images/hero-teal-glasses.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Teal Slate',
     altEn: 'logs.my.id workspace preview in Teal Slate theme',
     bgGradient:
@@ -271,7 +271,7 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
   {
     id: 'amber',
     name: 'Amber Espresso',
-    img: '/images/hero-amber-glasses.jpg',
+    img: '/images/hero-amber-glasses.webp',
     altId: 'Ilustrasi ruang kerja logs.my.id tema Amber Espresso',
     altEn: 'logs.my.id workspace preview in Amber Espresso theme',
     bgGradient:
