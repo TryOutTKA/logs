@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+  <defs>
+    <clipPath id="logs-icon-clip">
+      <rect width="180" height="180" rx="38" ry="38" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#logs-icon-clip)">
+    <rect width="180" height="180" fill="#0f172a" />
+    <rect x="0" y="156" width="180" height="24" fill="#10b981" />
+    <path d="M56 34 H83 V108 H128 V133 H56 Z" fill="#ffffff" />
+  </g>
+</svg>
