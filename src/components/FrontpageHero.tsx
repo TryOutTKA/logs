@@ -124,6 +124,23 @@ export const LOGS_HERO_THEMES: HeroTheme[] = [
     btnSecHover: 'rgba(36, 42, 70, 0.85)',
   },
   {
+    id: 'solo-woman-home',
+    name: 'Warm Home Family',
+    img: '/images/hero-solo-woman-sexy.jpg',
+    altId: 'Ibu muda Indonesia menghitung pengeluaran rumah tangga di laptop di meja makan rumah sementara suami dan anak bermain di lantai latar belakang',
+    altEn: 'Young Indonesian mother organizing household expenses on a laptop at home while her husband and child play on the living room rug',
+    widescreenSafeZone: true,
+    bgGradient:
+      'radial-gradient(62% 72% at 76% 30%, rgba(168,85,247,0.18) 0%, transparent 64%), radial-gradient(48% 58% at 20% 82%, rgba(217,119,6,0.14) 0%, transparent 68%), linear-gradient(155deg, #140e1a 0%, #211626 52%, #2b1d30 100%)',
+    accent: '#9333ea',
+    accentHover: '#7e22ce',
+    accentText: '#e9d5ff',
+    glassBg: 'rgba(30, 19, 38, 0.76)',
+    glassBorder: 'rgba(233, 213, 255, 0.22)',
+    btnSecBg: 'rgba(38, 25, 48, 0.68)',
+    btnSecHover: 'rgba(54, 35, 68, 0.85)',
+  },
+  {
     id: 'emerald',
     name: 'Emerald Editorial',
     img: '/images/hero-emerald-editor.jpg',
